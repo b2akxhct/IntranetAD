@@ -1,0 +1,12 @@
+@{
+    var ok = TempData[AppPageModel.FlashOkKey] as string;
+    var err = TempData[AppPageModel.FlashErrKey] as string;
+}
+@if (!string.IsNullOrEmpty(ok))
+{
+    <div class="alert ok" role="status"><icon name="check" /><span>@ok</span></div>
+}
+@if (!string.IsNullOrEmpty(err))
+{
+    <div class="alert err" role="alert"><icon name="alert" /><span>@err</span></div>
+}

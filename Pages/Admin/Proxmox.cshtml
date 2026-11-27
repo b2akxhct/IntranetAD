@@ -1,0 +1,203 @@
+@page
+@model IntranetAD.Pages.Admin.ProxmoxModel
+@{
+    ViewData["Title"] = "Proxmox";
+    ViewData["Section"] = "proxmox";
+    var o = Model.Options;
+    var ov = Model.Overview;
+    var now = DateTimeOffset.UtcNow;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Proxmox VE</h1>
+            <p class="lede">État du cluster et comptes du royaume <span class="mono">@o.Realm</span>. Un compte désactivé, expiré ou supprimé dans l'AD est désactivé dans Proxmox.</p>
+        </div>
+        @if (Model.Enabled)
+        {
+            <div class="actions">
+                <a class="btn secondary" asp-page="/Admin/Proxmox" asp-route-refresh="true"><icon name="sync" small="true" />Actualiser</a>
+            </div>
+        }
+    </div>
+}
+
+@if (!Model.Enabled)
+{
+    <div class="alert warn"><icon name="alert" /><span>L'intégration Proxmox n'est pas configurée : renseignez <code>Proxmox:BaseUrl</code>, <code>Proxmox:TokenId</code> et <code>Proxmox:TokenSecret</code> (relancez le script d'installation).</span></div>
+    return;
+}
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Nœuds</h2>
+                @if (ov is not null) { <span class="muted">version @ov.Version · @Model.Clock.Format(ov.LoadedAt)</span> }
+            </div>
+            @if (Model.OverviewError is not null)
+            {
+                <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.OverviewError</span></div></div>
+            }
+            else if (ov is not null)
+            {
+                @await Html.PartialAsync("_PveNodes", ov.Nodes)
+            }
+        </section>
+
+        @if (ov is not null)
+        {
+            var guests = ov.Guests.Where(g => !g.Template).ToList();
+            <section class="panel">
+                <div class="panel-head"><h2>VM et conteneurs</h2><span class="muted">@ov.Running en marche · @ov.Stopped arrêté(s)</span></div>
+                @if (guests.Count == 0)
+                {
+                    <div class="empty">Aucune VM ni aucun conteneur visible (droit VM.Audit manquant ?).</div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead><tr><th>ID</th><th>Nom</th><th class="hide-sm">Type</th><th class="hide-sm">Nœud</th><th class="hide-sm">CPU</th><th class="hide-sm">RAM</th><th>État</th></tr></thead>
+                            <tbody>
+                            @foreach (var g in guests)
+                            {
+                                var cpu = Ui.Percent(g.Cpu);
+                                var mem = Ui.Percent(g.Mem, g.MaxMem);
+                                <tr>
+                                    <td class="mono small">@g.VmId</td>
+                                    <td><strong>@(string.IsNullOrEmpty(g.Name) ? "—" : g.Name)</strong></td>
+                                    <td class="small muted hide-sm">@g.TypeLabel</td>
+                                    <td class="mono small hide-sm">@g.Node</td>
+                                    <td class="hide-sm">@if (g.Running) { <span class="gauge"><progress class="@Ui.MeterClass(cpu)" value="@cpu" max="100">@cpu %</progress> @cpu %</span> }</td>
+                                    <td class="hide-sm">@if (g.Running) { <span class="gauge" title="@Ui.Bytes(g.Mem) / @Ui.Bytes(g.MaxMem)"><progress class="@Ui.MeterClass(mem)" value="@mem" max="100">@mem %</progress> @mem %</span> }</td>
+                                    <td>
+                                        @if (g.Running) { <span class="pill ok" title="depuis @Ui.Uptime(g.Uptime)">En marche</span> }
+                                        else if (g.Status == "paused") { <span class="pill warn">En pause</span> }
+                                        else { <span class="pill">Arrêtée</span> }
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+
+        <section class="panel">
+            <div class="panel-head"><h2>Comptes du royaume « @o.Realm »</h2><span class="muted">@Model.Users.Count compte(s)</span></div>
+            @if (Model.UsersError is not null)
+            {
+                <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.UsersError</span></div></div>
+            }
+            else if (Model.Users.Count == 0)
+            {
+                <div class="empty">Aucun compte dans ce royaume : lancez une synchronisation.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Compte Proxmox</th><th>Proxmox</th><th>AD</th><th class="hide-sm">Remarque</th></tr></thead>
+                        <tbody>
+                        @foreach (var u in Model.Users)
+                        {
+                            <tr>
+                                <td>
+                                    @if (u.Ad is not null)
+                                    {
+                                        <a class="mono" asp-page="/Admin/Users/Details" asp-route-sam="@u.Ad.Sam">@u.Pve.UserId</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="mono">@u.Pve.UserId</span>
+                                    }
+                                    @if (u.Ad is not null) { <div class="faint small">@u.Ad.Label</div> }
+                                </td>
+                                <td>@if (u.Pve.Enabled) { <span class="pill ok">Actif</span> } else { <span class="pill err">Désactivé</span> }</td>
+                                <td>
+                                    @if (u.Ad is null) { <span class="pill warn">Introuvable</span> }
+                                    else if (u.Ad.Disabled) { <span class="pill err">Désactivé</span> }
+                                    else if (u.Ad.IsExpired(now)) { <span class="pill err">Expiré</span> }
+                                    else { <span class="pill ok">Actif</span> }
+                                </td>
+                                <td class="small muted hide-sm">
+                                    @if (u.DisabledByPortal)
+                                    {
+                                        <span>Désactivé par le portail le @Model.Clock.Format(u.DisabledAt) (@u.DisabledReason)</span>
+                                    }
+                                    else if (!u.Pve.Enabled && u.AdActive(now))
+                                    {
+                                        <span>Désactivé à la main dans Proxmox : le portail ne le réactive pas.</span>
+                                    }
+                                    else if (u.Mismatch(now))
+                                    {
+                                        <span>Sera désactivé au prochain contrôle.</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Synchronisation du royaume</h2></div>
+            <div class="panel-body">
+                <p class="muted">Importe dans Proxmox les comptes et groupes de l'AD, selon le filtre du royaume <span class="mono">@o.Realm</span>. La simulation montre ce qui changerait, sans rien écrire.</p>
+                <dl class="facts">
+                    <dt>Portée</dt><dd class="mono">@o.RealmSyncScope</dd>
+                    <dt>Comptes disparus</dt><dd class="mono">@(string.IsNullOrWhiteSpace(o.RealmSyncRemoveVanished) ? "réglage du royaume" : o.RealmSyncRemoveVanished)</dd>
+                    <dt>Automatique</dt><dd>@(o.RealmSyncHours > 0 ? $"toutes les {o.RealmSyncHours} h" : "non (à la demande)")</dd>
+                </dl>
+            </div>
+            <div class="panel-foot">
+                <form method="post" asp-page-handler="Sync">
+                    <input type="hidden" name="dryRun" value="true">
+                    <button class="btn secondary block" type="submit"><icon name="search" small="true" />Simuler</button>
+                </form>
+                <form method="post" asp-page-handler="Sync" data-confirm="Synchroniser maintenant le royaume @o.Realm avec l'AD ?">
+                    <input type="hidden" name="dryRun" value="false">
+                    <button class="btn block" type="submit"><icon name="sync" small="true" />Synchroniser</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Alignement sur l'AD</h2>@if (o.DisableWithAd) { <span class="pill ok">Actif</span> } else { <span class="pill">Désactivé</span> }</div>
+            <div class="panel-body">
+                <p class="muted">
+                    Toutes les @o.SyncMinutes min, et aussitôt après une action dans le portail : un compte AD désactivé, expiré ou supprimé est désactivé dans Proxmox,
+                    puis réactivé quand il redevient actif. Seuls les comptes désactivés par le portail sont réactivés.
+                </p>
+            </div>
+            @if (o.DisableWithAd)
+            {
+                <div class="panel-foot">
+                    <form method="post" asp-page-handler="Reconcile">
+                        <button class="btn secondary block" type="submit"><icon name="check" small="true" />Appliquer maintenant</button>
+                    </form>
+                </div>
+            }
+        </section>
+
+        @if (Model.LastTask is { } t)
+        {
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>@(Model.LastTaskDryRun ? "Dernière simulation" : "Dernière synchronisation")</h2>
+                    @if (t.Ok) { <span class="pill ok">OK</span> } else { <span class="pill err">@(t.Finished ? t.ExitStatus : "en cours")</span> }
+                </div>
+                <div class="panel-body">
+                    <pre class="code-block log-lines">@string.Join("\n", t.Log)</pre>
+                </div>
+            </section>
+        }
+    </div>
+</div>

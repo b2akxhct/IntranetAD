@@ -1,0 +1,130 @@
+@page
+@model ToolsModel
+@{
+    ViewData["Title"] = "Catalogue d'outils";
+    ViewData["Section"] = "catalog";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Catalogue d'outils</h1>
+            <p class="lede">Ce qui apparaît dans « Mes outils », selon les groupes de chacun.</p>
+        </div>
+    </div>
+}
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>@Model.All.Count outil(s)</h2><span class="muted">dans l'ordre d'affichage</span></div>
+            @if (Model.All.Count == 0)
+            {
+                <div class="empty">Aucun outil pour l'instant : ajoutez le premier avec le formulaire.</div>
+            }
+            else
+            {
+                <div class="rows">
+                    @foreach (var t in Model.All)
+                    {
+                        var st = t.Monitor ? Model.Status(t) : null;
+                        <div class="row-item">
+                            <span class="tile-logo @Ui.LogoClass(t.Title)">@Ui.Initials(t.Title)</span>
+                            <div class="grow">
+                                <div class="title">
+                                    @t.Title
+                                    @if (!t.Enabled) { <span class="pill err plain">Désactivé</span> }
+                                    @if (st is not null) { <span class="pill @st.PillClass" title="@st.Detail">@st.Label</span> }
+                                </div>
+                                <div class="faint small mono">@t.Url</div>
+                            </div>
+                            <span class="pill plain hide-sm">@(t.GroupCns.Count == 0 ? "Tout le monde" : string.Join(", ", t.GroupCns))</span>
+                            <form method="post" asp-page-handler="Move" asp-route-id="@t.Id">
+                                <input type="hidden" name="dir" value="up">
+                                <button class="icon-btn" type="submit" title="Monter" aria-label="Monter @t.Title"><icon name="up" /></button>
+                            </form>
+                            <form method="post" asp-page-handler="Move" asp-route-id="@t.Id">
+                                <input type="hidden" name="dir" value="down">
+                                <button class="icon-btn" type="submit" title="Descendre" aria-label="Descendre @t.Title"><icon name="down" /></button>
+                            </form>
+                            <a class="icon-btn" asp-page="/Admin/Tools" asp-route-id="@t.Id" title="Modifier" aria-label="Modifier @t.Title"><icon name="edit" /></a>
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@t.Id" data-confirm="Supprimer l'outil « @t.Title » ?">
+                                <button class="icon-btn" type="submit" title="Supprimer" aria-label="Supprimer @t.Title"><icon name="trash" /></button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>@(Model.Editing ? $"Modifier « {Model.Input.Title} »" : "Nouvel outil")</h2></div>
+            <form method="post" asp-page-handler="Save" autocomplete="off">
+                <div class="panel-body">
+                    <div asp-validation-summary="ModelOnly" class="alert err"></div>
+                    <input type="hidden" asp-for="Input.Id">
+                    <div class="field">
+                        <label asp-for="Input.Title">Titre</label>
+                        <input class="input" asp-for="Input.Title" required>
+                        <span class="field-error" asp-validation-for="Input.Title"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Url">URL</label>
+                        <input class="input mono" asp-for="Input.Url" type="url" placeholder="https://" required>
+                        <span class="field-error" asp-validation-for="Input.Url"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Description">Description</label>
+                        <input class="input" asp-for="Input.Description">
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Groups">Groupes autorisés</label>
+                        <input class="input" asp-for="Input.Groups" placeholder="vide = tout le monde">
+                        <span class="hint">Noms de groupes (CN) séparés par des virgules</span>
+                        <span class="field-error" asp-validation-for="Input.Groups"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Instructions">Instructions</label>
+                        <textarea class="input" asp-for="Input.Instructions" rows="2"></textarea>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Icon">Icône (URL)</label>
+                        <input class="input mono" asp-for="Input.Icon" placeholder="https://…/logo.png">
+                        <span class="field-error" asp-validation-for="Input.Icon"></span>
+                    </div>
+                    <div class="fields">
+                        <div class="field">
+                            <label asp-for="Input.LoginHintPrefix">Préfixe d'identifiant</label>
+                            <input class="input" asp-for="Input.LoginHintPrefix">
+                        </div>
+                        <div class="field">
+                            <label asp-for="Input.LoginHintSuffix">Suffixe d'identifiant</label>
+                            <input class="input" asp-for="Input.LoginHintSuffix">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.SortOrder">Ordre</label>
+                        <input class="input" asp-for="Input.SortOrder" type="number" min="0" max="100000">
+                    </div>
+                    <label class="check"><input type="checkbox" asp-for="Input.ShowLoginHint"> Afficher l'identifiant attendu</label>
+                    <label class="check"><input type="checkbox" asp-for="Input.Enabled"> Actif</label>
+                    <label class="check"><input type="checkbox" asp-for="Input.Monitor"> Surveiller la disponibilité</label>
+                    <div class="field">
+                        <label asp-for="Input.CheckUrl">URL testée (facultatif)</label>
+                        <input class="input mono" asp-for="Input.CheckUrl" placeholder="vide = URL de l'outil">
+                        <span class="hint">Testée depuis le serveur toutes les minutes. Ex. adresse interne quand l'URL publique passe par le reverse proxy.</span>
+                        <span class="field-error" asp-validation-for="Input.CheckUrl"></span>
+                    </div>
+                </div>
+                <div class="panel-foot">
+                    <button class="btn" type="submit">@(Model.Editing ? "Enregistrer" : "Ajouter")</button>
+                    @if (Model.Editing)
+                    {
+                        <a class="btn ghost" asp-page="/Admin/Tools">Annuler</a>
+                    }
+                </div>
+            </form>
+        </section>
+    </div>
+</div>

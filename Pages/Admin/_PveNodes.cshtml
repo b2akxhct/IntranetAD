@@ -1,0 +1,32 @@
+@model IReadOnlyList<IntranetAD.Services.Proxmox.PveNode>
+@if (Model.Count == 0)
+{
+    <div class="empty">Aucun nœud visible (droit Sys.Audit manquant ?).</div>
+}
+else
+{
+    <div class="rows">
+        @foreach (var n in Model)
+        {
+            var cpu = Ui.Percent(n.Cpu);
+            var mem = Ui.Percent(n.Mem, n.MaxMem);
+            <div class="row-item">
+                <span class="row-icon"><icon name="server" small="true" /></span>
+                <div class="grow">
+                    <div class="title"><span class="mono">@n.Name</span></div>
+                    <div class="faint small">@(n.Online ? $"en service depuis {Ui.Uptime(n.Uptime)} · {n.MaxCpu} cœur(s) · {Ui.Bytes(n.MaxMem)}" : "injoignable par le cluster")</div>
+                </div>
+                @if (n.Online)
+                {
+                    <span class="gauge hide-sm" title="Processeur">CPU <progress class="@Ui.MeterClass(cpu)" value="@cpu" max="100">@cpu %</progress> @cpu %</span>
+                    <span class="gauge hide-sm" title="Mémoire">RAM <progress class="@Ui.MeterClass(mem)" value="@mem" max="100">@mem %</progress> @mem %</span>
+                    <span class="pill ok">En ligne</span>
+                }
+                else
+                {
+                    <span class="pill err">Hors ligne</span>
+                }
+            </div>
+        }
+    </div>
+}

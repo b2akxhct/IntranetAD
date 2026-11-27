@@ -1,0 +1,129 @@
+@page
+@model GroupsModel
+@{
+    ViewData["Title"] = "Groupes";
+    ViewData["Section"] = "groups";
+    var r = Model.Result;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Groupes</h1>
+            <p class="lede">Seuls les groupes de <span class="mono">@Model.ManagedBase</span> peuvent être supprimés.</p>
+        </div>
+    </div>
+}
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <form method="get" class="panel-body">
+                <div class="toolbar">
+                    <div class="search">
+                        <icon name="search" small="true" />
+                        <input class="input" name="q" value="@Model.Q" placeholder="Nom ou description (* = tous)" maxlength="128" aria-label="Rechercher">
+                    </div>
+                    <button class="btn secondary" type="submit">Rechercher</button>
+                </div>
+            </form>
+        </section>
+
+        @if (r is null)
+        {
+            <section class="panel"><div class="empty">Lancez une recherche. Laissez le champ vide ou saisissez « * » pour tout afficher.</div></section>
+        }
+        else if (r.Total == 0)
+        {
+            <section class="panel"><div class="empty">Aucun groupe ne correspond à cette recherche.</div></section>
+        }
+        else
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>@r.Total groupe(s)</h2></div>
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Groupe</th><th>Type</th><th class="hide-sm">Emplacement</th><th class="w-actions"></th></tr></thead>
+                        <tbody>
+                        @foreach (var g in r.Items)
+                        {
+                            var deletable = LdapSyntax.IsSameOrUnder(g.Dn, Model.ManagedBase) && !g.IsPrivileged;
+                            <tr>
+                                <td>
+                                    <div class="title-row">
+                                        <a asp-page="Group" asp-route-dn="@g.Dn"><strong>@g.Cn</strong></a>
+                                        @await Html.PartialAsync("_GroupBadges", g)
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(g.Description))
+                                    {
+                                        <div class="faint small">@g.Description</div>
+                                    }
+                                </td>
+                                <td class="small muted">@g.TypeLabel</td>
+                                <td class="hide-sm" title="@LdapSyntax.Parent(g.Dn)">@await Html.PartialAsync("_Path", Ui.ContainerPath(LdapSyntax.Parent(g.Dn), Model.ManagedBase))</td>
+                                <td class="w-actions">
+                                    @if (deletable)
+                                    {
+                                        <form method="post" asp-page-handler="Delete" asp-route-q="@Model.Q" asp-route-p="@r.Page"
+                                              data-confirm="Supprimer définitivement le groupe @g.Cn ?">
+                                            <input type="hidden" name="dn" value="@g.Dn">
+                                            <button class="btn danger-outline sm" type="submit"><icon name="trash" small="true" />Supprimer</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="list-foot">
+                    <span>Page @r.Page sur @r.TotalPages</span>
+                    <div class="pager">
+                        @if (r.HasPrevious)
+                        {
+                            <a class="btn secondary sm" asp-page="Groups" asp-route-q="@Model.Q" asp-route-p="@(r.Page - 1)"><icon name="back" small="true" />Précédent</a>
+                        }
+                        @if (r.HasNext)
+                        {
+                            <a class="btn secondary sm" asp-page="Groups" asp-route-q="@Model.Q" asp-route-p="@(r.Page + 1)">Suivant<icon name="chev" small="true" /></a>
+                        }
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Nouveau groupe</h2></div>
+            <form method="post" asp-page-handler="Create" autocomplete="off">
+                <div class="panel-body">
+                    <div class="field"><label for="cn">Nom</label><input class="input" id="cn" name="cn" maxlength="64" required></div>
+                    <div class="field"><label for="sam">Nom pré-Windows 2000</label><input class="input mono" id="sam" name="sam" maxlength="64" placeholder="identique au nom"></div>
+                    <div class="field">
+                        <label for="containerDn">Emplacement</label>
+                        @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("containerDn", Model.Containers, Id: "containerDn"))
+                    </div>
+                    <div class="fields">
+                        <div class="field">
+                            <label for="scope">Étendue</label>
+                            <select class="input" id="scope" name="scope">
+                                <option value="Global">Globale</option>
+                                <option value="DomainLocal">Domaine local</option>
+                                <option value="Universal">Universelle</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="security">Type</label>
+                            <select class="input" id="security" name="security">
+                                <option value="true">Sécurité</option>
+                                <option value="false">Distribution</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field"><label for="description">Description</label><input class="input" id="description" name="description" maxlength="1024"></div>
+                </div>
+                <div class="panel-foot"><button class="btn block" type="submit"><icon name="plus" small="true" />Créer le groupe</button></div>
+            </form>
+        </section>
+    </div>
+</div>

@@ -1,0 +1,118 @@
+@page
+@model OusModel
+@{
+    ViewData["Title"] = "Unités d'organisation";
+    ViewData["Section"] = "ous";
+    var editable = Model.Containers.Where(c => c.IsOu && c.Depth > 0).ToList();
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Unités d'organisation</h1>
+            <p class="lede">Arborescence gérée par le portail, à partir de <span class="mono">@Model.ManagedBase</span>.</p>
+        </div>
+    </div>
+}
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Arborescence</h2><span class="muted">@Model.Containers.Count élément(s)</span></div>
+            @if (Model.Containers.Count == 0)
+            {
+                <div class="empty">Aucune OU trouvée sous la base gérée.</div>
+            }
+            else
+            {
+                <ul class="tree">
+                    @foreach (var c in Model.Containers)
+                    {
+                        <li class="tree-node" data-depth="@Math.Min(c.Depth, 6)" title="@c.Dn">
+                            @if (c.Depth > 0) { <span class="guide">└</span> }
+                            <icon name="folder" class="folder" />
+                            <span class="name">@c.Name</span>
+                            <span class="desc">@c.Description</span>
+                            @if (!c.IsOu)
+                            {
+                                <span class="pill plain">@(c.Kind == "domain" ? "domaine" : "conteneur")</span>
+                            }
+                            else if (c.IsProtected == true)
+                            {
+                                <span class="pill ok plain"><icon name="lock" small="true" />Protégée</span>
+                            }
+                            else if (c.IsProtected == false)
+                            {
+                                <span class="pill plain">Non protégée</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @if (editable.Count > 0)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>Modifier une OU</h2></div>
+                <form method="post" asp-page-handler="Update" autocomplete="off">
+                    <div class="panel-body">
+                        <div class="fields">
+                            <div class="field">
+                                <label for="dn">OU</label>
+                                @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("dn", editable, Id: "dn"))
+                            </div>
+                            <div class="field"><label for="newName">Nouveau nom</label><input class="input" id="newName" name="newName" maxlength="64" placeholder="inchangé"></div>
+                            <div class="field">
+                                <label for="newParentDn">Déplacer sous</label>
+                                @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("newParentDn", Model.Containers, Required: false, Placeholder: "— Ne pas déplacer —", Id: "newParentDn"))
+                            </div>
+                            <div class="field">
+                                <label for="protect">Protection</label>
+                                <select class="input" id="protect" name="protect">
+                                    <option value="">Inchangée</option>
+                                    <option value="1">Protéger</option>
+                                    <option value="0">Retirer la protection</option>
+                                </select>
+                            </div>
+                            <div class="field span-2"><label for="ouDescription">Description</label><input class="input" id="ouDescription" name="description" maxlength="1024" placeholder="inchangée"></div>
+                        </div>
+                        <label class="check"><input type="checkbox" name="clearDescription" value="true"> Effacer la description</label>
+                    </div>
+                    <div class="panel-foot"><button class="btn" type="submit">Enregistrer</button></div>
+                </form>
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Nouvelle OU</h2></div>
+            <form method="post" asp-page-handler="Create" autocomplete="off">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="parentDn">Parent</label>
+                        @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("parentDn", Model.Containers, Id: "parentDn"))
+                    </div>
+                    <div class="field"><label for="name">Nom</label><input class="input" id="name" name="name" maxlength="64" required></div>
+                    <div class="field"><label for="description">Description</label><input class="input" id="description" name="description" maxlength="1024"></div>
+                    <label class="check"><input type="checkbox" name="protect" value="true" checked> Protéger contre la suppression accidentelle</label>
+                </div>
+                <div class="panel-foot"><button class="btn block" type="submit"><icon name="plus" small="true" />Créer l'OU</button></div>
+            </form>
+        </section>
+
+        @if (editable.Count > 0)
+        {
+            <section class="panel danger">
+                <div class="panel-head"><h2>Supprimer une OU</h2></div>
+                <form method="post" asp-page-handler="Delete" data-confirm="Supprimer définitivement cette OU ?">
+                    <div class="panel-body">
+                        <p class="small muted">L'OU doit être vide et non protégée.</p>
+                        @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("dn", editable, Id: "deleteDn"))
+                    </div>
+                    <div class="panel-foot"><button class="btn danger" type="submit"><icon name="trash" small="true" />Supprimer</button></div>
+                </form>
+            </section>
+        }
+    </div>
+</div>

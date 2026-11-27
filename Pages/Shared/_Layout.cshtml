@@ -1,0 +1,137 @@
+@using Microsoft.Extensions.Options
+@using IntranetAD.Options
+@inject IOptions<PortalOptions> Portal
+@inject IOptions<LdapOptions> LdapConfig
+@inject IOptions<WireGuardOptions> WgConfig
+@inject IOptions<ProxmoxOptions> PveConfig
+@inject IntranetAD.Services.Vpn.VpnAssignmentRepository VpnAssignments
+@inject IntranetAD.Security.HttpAccessPolicy HttpAccess
+@inject IntranetAD.Services.PortalClock Clock
+@{
+    var authed = User.Identity?.IsAuthenticated == true;
+    var isAdmin = User.IsInRole(Roles.Admin);
+    var canUsers = isAdmin || User.IsInRole(Roles.UserAdmin);
+    var canDomain = isAdmin || User.IsInRole(Roles.DomainAdmin);
+    var vpnOn = WgConfig.Value.Enabled;
+    var canVpn = vpnOn && User.IsInRole(Roles.VpnAdmin);
+    var anyAdmin = isAdmin || canUsers || canDomain || User.IsInRole(Roles.VpnAdmin);
+    var pveOn = PveConfig.Value.Enabled;
+    var hasVpn = vpnOn && authed && VpnAssignments.CountForUser(User.Identity!.Name ?? "") > 0;
+    var section = ViewData["Section"] as string;
+    var title = Portal.Value.Title;
+    var domain = Ui.DomainName(LdapConfig.Value.RootDn);
+    var given = User.FindFirst(ClaimTypes.GivenName)?.Value;
+    var displayName = string.IsNullOrWhiteSpace(given) ? User.Identity?.Name : given;
+    string Nav(string s) => section == s ? "sb-link active" : "sb-link";
+}
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>@ViewData["Title"] · @title</title>
+    <link rel="preload" href="~/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="~/fonts/ibm-plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="icon" href="~/favicon.ico" sizes="32x32">
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
+    @await RenderSectionAsync("Head", required: false)
+</head>
+<body>
+@if (!authed)
+{
+    <div class="public">
+        <div class="public-card">
+            <div class="brand">
+                <span class="brand-mark"><icon name="logo" /></span>
+                <span><span class="brand-name">@title</span><span class="brand-domain">@domain</span></span>
+            </div>
+            @await RenderSectionAsync("PageHead", required: false)
+            <partial name="_Flash" />
+            @RenderBody()
+        </div>
+    </div>
+}
+else
+{
+    <div class="app">
+        <aside class="sidebar" id="sidebar" aria-label="Navigation principale">
+            <a class="brand" asp-page="/Profile">
+                <span class="brand-mark"><icon name="logo" /></span>
+                <span><span class="brand-name">@title</span><span class="brand-domain">@domain</span></span>
+            </a>
+            <nav class="sb-nav">
+                <div class="sb-section">Mon espace</div>
+                <a class="@Nav("profile")" asp-page="/Profile"><icon name="user" />Mon profil</a>
+                <a class="@Nav("tools")" asp-page="/Tools"><icon name="grid" />Mes outils</a>
+                @if (hasVpn)
+                {
+                    <a class="@Nav("myvpn")" asp-page="/Vpn"><icon name="vpn" />Mon VPN</a>
+                }
+                @if (anyAdmin)
+                {
+                    <div class="sb-section">Administration</div>
+                    <a class="@Nav("dashboard")" asp-page="/Admin/Index"><icon name="dash" />Tableau de bord</a>
+                }
+                @if (canUsers)
+                {
+                    <a class="@Nav("users")" asp-page="/Admin/Users/Index"><icon name="users" />Comptes</a>
+                }
+                @if (canDomain)
+                {
+                    <a class="@Nav("groups")" asp-page="/Admin/Domain/Groups"><icon name="group" />Groupes</a>
+                    <a class="@Nav("ous")" asp-page="/Admin/Domain/Ous"><icon name="tree" />Unités d'organisation</a>
+                }
+                @if (canVpn)
+                {
+                    <a class="@Nav("vpn")" asp-page="/Admin/Vpn/Index"><icon name="vpn" />VPN</a>
+                }
+                @if (isAdmin)
+                {
+                    @if (pveOn)
+                    {
+                        <a class="@Nav("proxmox")" asp-page="/Admin/Proxmox"><icon name="server" />Proxmox</a>
+                    }
+                    <a class="@Nav("catalog")" asp-page="/Admin/Tools"><icon name="catalog" />Catalogue d'outils</a>
+                    <a class="@Nav("audit")" asp-page="/Admin/Audit"><icon name="list" />Journal</a>
+                    <a class="@Nav("settings")" asp-page="/Admin/Settings"><icon name="gear" />Paramètres</a>
+                }
+            </nav>
+            <div class="sb-user">
+                <span class="avatar">@Ui.Initials(displayName)</span>
+                <div class="who"><strong title="@User.Identity!.Name">@displayName</strong><small>@Ui.RoleLabel(User)</small></div>
+                <form method="post" asp-page="/Account/Logout">
+                    <button class="icon-btn" type="submit" title="Déconnexion" aria-label="Déconnexion"><icon name="logout" /></button>
+                </form>
+            </div>
+        </aside>
+        <div class="scrim" id="scrim"></div>
+
+        <div class="main">
+            <header class="topbar">
+                <button class="icon-btn" type="button" id="menu-btn" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="sidebar"><icon name="menu" /></button>
+                <span class="brand-mark"><icon name="logo" /></span>
+                <strong>@title</strong>
+            </header>
+            <main class="page">
+                @if (HttpAccess.TemporaryAllowanceActive)
+                {
+                    <div class="alert warn banner" role="status">
+                        <icon name="unlock" />
+                        <span>
+                            <strong>Mode test :</strong> connexion en HTTP autorisée jusqu'au @Clock.Format(HttpAccess.AllowedUntil).
+                            @if (isAdmin) { <a asp-page="/Admin/Settings">Gérer</a> }
+                        </span>
+                    </div>
+                }
+                @await RenderSectionAsync("PageHead", required: false)
+                <partial name="_Flash" />
+                @RenderBody()
+            </main>
+        </div>
+    </div>
+}
+<script src="~/js/site.js" asp-append-version="true" defer></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

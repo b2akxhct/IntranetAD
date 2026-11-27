@@ -1,0 +1,47 @@
+@page
+@model LoginModel
+@using Microsoft.Extensions.Options
+@using IntranetAD.Options
+@inject IOptions<SecurityOptions> SecurityConfig
+@{
+    ViewData["Title"] = "Connexion";
+    var sec = SecurityConfig.Value;
+}
+@section Head {
+    @if (Model.HCaptchaSiteKey is not null)
+    {
+        <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+    }
+}
+<section class="panel">
+    <div class="panel-body">
+        <div>
+            <h1>Connexion</h1>
+            <p class="muted">Avec votre compte du domaine.</p>
+        </div>
+        @if (Model.InsecureTransport)
+        {
+            <div class="alert warn" role="alert"><icon name="lock" /><span>Vous êtes en HTTP : la connexion ne fonctionnera pas. Ouvrez le portail par son adresse <strong>HTTPS</strong> (ou, pour un test local, par <code>http://localhost</code>).</span></div>
+        }
+        @if (Model.Error is not null)
+        {
+            <div class="alert err" role="alert"><icon name="alert" /><span>@Model.Error</span></div>
+        }
+        <form method="post" asp-page="/Account/Login" asp-route-returnUrl="@Model.ReturnUrl" class="form-stack">
+            <div class="field">
+                <label asp-for="Input.Username">Identifiant</label>
+                <input class="input" asp-for="Input.Username" autocomplete="username" autofocus placeholder="prenom.nom">
+            </div>
+            <div class="field">
+                <label asp-for="Input.Password">Mot de passe</label>
+                <input class="input" asp-for="Input.Password" autocomplete="current-password">
+            </div>
+            @if (Model.HCaptchaSiteKey is not null)
+            {
+                <div class="h-captcha" data-sitekey="@Model.HCaptchaSiteKey" data-theme="light"></div>
+            }
+            <button class="btn block" type="submit">Se connecter</button>
+        </form>
+    </div>
+</section>
+<p class="public-foot">Après @sec.LoginMaxFailures essais infructueux, la connexion est suspendue @(sec.LoginBlockSeconds / 60) minutes.</p>

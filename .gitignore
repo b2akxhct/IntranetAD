@@ -1,0 +1,28 @@
+# Compilation et publication
+bin/
+obj/
+publish/
+*.zip
+
+# Données et journaux d'exécution (base SQLite, clés de session, logs)
+App_Data/
+logs/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Secrets : configuration du site et certificats (seul l'exemple est versionné)
+appsettings.Local.json
+appsettings.Local.*.json
+!appsettings.Local.example.json
+*.pfx
+*.pem
+*.key
+*.p12
+.env
+
+# Éditeurs
+*.user
+.vs/
+.vscode/
+.idea/

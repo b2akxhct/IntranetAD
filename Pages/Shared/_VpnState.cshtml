@@ -1,0 +1,21 @@
+@model IntranetAD.Services.Vpn.VpnPeerView
+@if (Model.Missing)
+{
+    <span class="pill warn" title="Ce peer n'existe plus dans WGDashboard">Introuvable</span>
+}
+else if (Model.Peer!.Restricted)
+{
+    <span class="pill err">Désactivé</span>
+    if (Model.Assignment is { SuspendedByPortal: true })
+    {
+        <span class="pill plain" title="Désactivé automatiquement : compte AD désactivé, expiré ou introuvable">auto</span>
+    }
+}
+else if (Model.Peer.Connected)
+{
+    <span class="pill ok">Connecté</span>
+}
+else
+{
+    <span class="pill accent">Actif</span>
+}

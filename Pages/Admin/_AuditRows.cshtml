@@ -1,0 +1,20 @@
+@model IReadOnlyList<IntranetAD.Services.Audit.AuditEntry>
+@inject PortalClock Clock
+<div class="rows">
+    @foreach (var e in Model)
+    {
+        <div class="row-item">
+            <span class="row-icon"><icon name="@(e.Ok ? "check" : "alert")" small="true" /></span>
+            <div class="grow">
+                <div class="title">
+                    <span class="mono">@e.Action</span>
+                    @if (!e.Ok) { <span class="pill err plain">échec</span> }
+                </div>
+                <div class="faint small">
+                    <a asp-page="/Admin/Audit" asp-route-actor="@e.Actor">@e.Actor</a> · <span title="@e.Target">@(LdapSyntax.LooksLikeDn(e.Target) ? LdapSyntax.FirstValue(e.Target) : e.Target)</span>@(string.IsNullOrEmpty(e.Detail) ? "" : " · " + e.Detail)
+                </div>
+            </div>
+            <span class="small muted nowrap">@Clock.Format(e.At)</span>
+        </div>
+    }
+</div>

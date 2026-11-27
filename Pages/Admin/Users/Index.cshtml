@@ -1,0 +1,138 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Comptes";
+    ViewData["Section"] = "users";
+    var r = Model.Result;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Comptes</h1>
+            <p class="lede">Comptes du périmètre <span class="mono">@Model.ManagedBase</span>.</p>
+        </div>
+        <div class="actions">
+            <a class="btn" asp-page="Create"><icon name="plus" small="true" />Nouveau compte</a>
+        </div>
+    </div>
+}
+
+<section class="panel">
+    <form method="get" class="panel-body">
+        <div class="toolbar">
+            <div class="search">
+                <icon name="search" small="true" />
+                <input class="input" name="q" value="@Model.Q" placeholder="Nom, identifiant, email… (* = tous)" maxlength="128" aria-label="Rechercher">
+            </div>
+            <select class="input" name="state" aria-label="État">
+                <option value="All" selected="@(Model.State == UserStateFilter.All)">Tous les états</option>
+                <option value="Enabled" selected="@(Model.State == UserStateFilter.Enabled)">Actifs</option>
+                <option value="Disabled" selected="@(Model.State == UserStateFilter.Disabled)">Désactivés</option>
+                <option value="Locked" selected="@(Model.State == UserStateFilter.Locked)">Verrouillés</option>
+            </select>
+            <button class="btn secondary" type="submit">Rechercher</button>
+        </div>
+    </form>
+</section>
+
+@if (r is null)
+{
+    <section class="panel"><div class="empty">Lancez une recherche. Laissez le champ vide ou saisissez « * » pour afficher tous les comptes.</div></section>
+}
+else if (r.Total == 0)
+{
+    <section class="panel"><div class="empty">Aucun compte ne correspond à cette recherche.</div></section>
+}
+else
+{
+    <section class="panel">
+        <form id="bulkForm" method="post" asp-page-handler="Bulk" class="panel-head"
+              data-confirm="Appliquer cette action à tous les comptes cochés ?">
+            <input type="hidden" name="q" value="@Model.Q">
+            <input type="hidden" name="state" value="@Model.State">
+            <input type="hidden" name="p" value="@r.Page">
+            <h2>@r.Total compte(s)</h2>
+            <select class="input fit" name="bulkAction" aria-label="Action groupée" data-toggle-target="#bulk-ou" data-toggle-when="move">
+                <option value="disable">Désactiver</option>
+                <option value="enable">Activer</option>
+                <option value="unlock">Déverrouiller</option>
+                <option value="move">Déplacer vers…</option>
+                <option value="delete">Supprimer</option>
+            </select>
+            <span id="bulk-ou" hidden>
+                @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("targetOu", Model.Containers, Required: false, Placeholder: "— OU cible —"))
+            </span>
+            <button class="btn secondary sm" type="submit">Appliquer à la sélection</button>
+        </form>
+
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                <tr>
+                    <th class="w-check"><input type="checkbox" data-select-all="input[name='sams']" aria-label="Tout sélectionner"></th>
+                    <th>Compte</th>
+                    <th class="hide-sm">Email</th>
+                    <th class="hide-sm">Téléphone</th>
+                    <th>État</th>
+                    <th>Emplacement</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var u in r.Items)
+                {
+                    <tr>
+                        <td><input type="checkbox" form="bulkForm" name="sams" value="@u.Sam" aria-label="Sélectionner @u.Sam"></td>
+                        <td>
+                            <a class="cell-user" asp-page="Details" asp-route-sam="@u.Sam">
+                                <span class="avatar @Ui.AvatarClass(u.Sam)">@Ui.Initials(u.Label)</span>
+                                <span><span class="name">@u.Label</span><span class="sam">@u.Sam</span></span>
+                            </a>
+                        </td>
+                        <td class="hide-sm">@(string.IsNullOrEmpty(u.Mail) ? "—" : u.Mail)</td>
+                        <td class="hide-sm mono">@(string.IsNullOrEmpty(u.Telephone) ? "—" : u.Telephone)</td>
+                        <td>
+                            @if (u.Disabled)
+                            {
+                                <span class="pill err">Désactivé</span>
+                            }
+                            else if (u.LockedOut)
+                            {
+                                <span class="pill warn">Verrouillé</span>
+                            }
+                            else
+                            {
+                                <span class="pill ok">Actif</span>
+                            }
+                            @if (u.IsPrivileged)
+                            {
+                                <span class="pill accent plain" title="adminCount=1"><icon name="shield" small="true" />Privilégié</span>
+                            }
+                        </td>
+                        <td title="@LdapSyntax.Parent(u.Dn)">@await Html.PartialAsync("_Path", Ui.ContainerPath(LdapSyntax.Parent(u.Dn), Model.ManagedBase))</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="list-foot">
+            <span>Page @r.Page sur @r.TotalPages</span>
+            <div class="pager">
+                @if (r.HasPrevious)
+                {
+                    <a class="btn secondary sm" asp-page="Index" asp-route-q="@Model.Q" asp-route-state="@Model.State" asp-route-p="@(r.Page - 1)"><icon name="back" small="true" />Précédent</a>
+                }
+                @if (r.HasNext)
+                {
+                    <a class="btn secondary sm" asp-page="Index" asp-route-q="@Model.Q" asp-route-state="@Model.State" asp-route-p="@(r.Page + 1)">Suivant<icon name="chev" small="true" /></a>
+                }
+            </div>
+        </div>
+    </section>
+
+    if (r.Truncated)
+    {
+        <div class="alert warn"><icon name="alert" /><span>Résultats limités à @r.Total comptes : affinez la recherche.</span></div>
+    }
+}

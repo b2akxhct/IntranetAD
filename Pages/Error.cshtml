@@ -1,0 +1,23 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = Model.Heading;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Erreur @Model.Code</div>
+            <h1>@Model.Heading</h1>
+            <p class="lede">@Model.Explanation</p>
+        </div>
+    </div>
+}
+<section class="panel">
+    <div class="panel-body">
+        @if (Model.Code >= 500 && !string.IsNullOrEmpty(Model.RequestId))
+        {
+            <p class="small muted">Référence à communiquer à l'administrateur : <code>@Model.RequestId</code></p>
+        }
+        <div><a class="btn secondary" asp-page="/Profile"><icon name="back" small="true" />Retour à l'accueil</a></div>
+    </div>
+</section>

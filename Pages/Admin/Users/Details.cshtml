@@ -1,0 +1,346 @@
+@page
+@model DetailsModel
+@{
+    ViewData["Title"] = "Fiche utilisateur";
+    ViewData["Section"] = "users";
+    var u = Model.Target!;
+    var (expDate, expTime) = Model.Clock.ToInputs(u.AccountExpires);
+    var manageable = Model.GuardError is null;
+}
+@section PageHead {
+    <div class="page-head">
+        <div class="identity">
+            <span class="avatar lg @Ui.AvatarClass(u.Sam)">@Ui.Initials(u.Label)</span>
+            <div>
+                <div class="crumbs"><a asp-page="Index" asp-route-q="*">Comptes</a><icon name="chev" /><span class="mono">@u.Sam</span></div>
+                <div class="title-row">
+                    <h1>@u.Label</h1>
+                    @if (u.Disabled) { <span class="pill err">Désactivé</span> } else { <span class="pill ok">Actif</span> }
+                    @if (u.LockedOut) { <span class="pill warn">Verrouillé</span> }
+                    @if (u.MustChangePassword) { <span class="pill warn">Mot de passe à changer</span> }
+                    @if (u.IsExpired(DateTimeOffset.UtcNow)) { <span class="pill err">Expiré</span> }
+                    @if (u.IsPrivileged) { <span class="pill accent plain" title="adminCount=1"><icon name="shield" small="true" />Privilégié</span> }
+                    @if (Model.IsSelf) { <span class="pill plain">C'est vous</span> }
+                </div>
+                @Ui.Dn(u.Dn)
+            </div>
+        </div>
+        @if (manageable)
+        {
+            <div class="actions">
+                @if (u.LockedOut)
+                {
+                    <form method="post" asp-page-handler="Unlock" asp-route-sam="@u.Sam">
+                        <button class="btn" type="submit"><icon name="unlock" small="true" />Déverrouiller</button>
+                    </form>
+                }
+                @if (u.Disabled)
+                {
+                    <form method="post" asp-page-handler="SetEnabled" asp-route-sam="@u.Sam">
+                        <input type="hidden" name="enabled" value="true">
+                        <button class="btn" type="submit"><icon name="power" small="true" />Activer</button>
+                    </form>
+                }
+                else if (!Model.IsSelf)
+                {
+                    <form method="post" asp-page-handler="SetEnabled" asp-route-sam="@u.Sam" data-confirm="Désactiver le compte @u.Sam ?">
+                        <input type="hidden" name="enabled" value="false">
+                        <button class="btn secondary" type="submit"><icon name="power" small="true" />Désactiver</button>
+                    </form>
+                }
+            </div>
+        }
+    </div>
+}
+
+@if (!manageable)
+{
+    <div class="alert warn"><icon name="lock" /><span>@Model.GuardError</span></div>
+    <section class="panel">
+        <div class="panel-head"><h2>Activité</h2></div>
+        <div class="panel-body">
+            <dl class="facts">
+                <dt>UPN</dt><dd class="mono">@(u.Upn ?? "—")</dd>
+                <dt>Connexion</dt><dd>@Model.Clock.Format(u.LastLogon)</dd>
+                <dt>Expiration</dt><dd>@Model.Clock.Format(u.AccountExpires, "Jamais")</dd>
+            </dl>
+        </div>
+    </section>
+    return;
+}
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Attributs</h2></div>
+            <form method="post" asp-page-handler="Update" asp-route-sam="@u.Sam" autocomplete="off">
+                <div class="panel-body">
+                    <div class="fields">
+                        <div class="field"><label for="givenName">Prénom</label><input class="input" id="givenName" name="givenName" value="@u.GivenName" maxlength="64"></div>
+                        <div class="field"><label for="sn">Nom</label><input class="input" id="sn" name="sn" value="@u.Sn" maxlength="64"></div>
+                        <div class="field"><label for="displayName">Nom affiché</label><input class="input" id="displayName" name="displayName" value="@u.DisplayName" maxlength="256"></div>
+                        <div class="field"><label for="mail">Email</label><input class="input" id="mail" name="mail" type="email" value="@u.Mail" maxlength="256"></div>
+                        <div class="field"><label for="telephone">Téléphone</label><input class="input" id="telephone" name="telephone" type="tel" value="@u.Telephone" maxlength="32"></div>
+                        <div class="field"><label for="website">Site web</label><input class="input" id="website" name="website" type="url" value="@u.HomePage" maxlength="512"></div>
+                        <div class="field span-2"><label for="address">Adresse</label><input class="input" id="address" name="address" value="@u.StreetAddress" maxlength="1024"></div>
+                        <div class="field span-2"><label for="description">Description</label><input class="input" id="description" name="description" value="@u.Description" maxlength="1024"></div>
+                        <div class="field span-2">
+                            <span class="legend">Expiration du compte</span>
+                            <div class="inline-fields">
+                                <label class="check">
+                                    <input type="checkbox" name="expNever" value="true" checked="@(u.AccountExpires is null)"
+                                           data-toggle-target="#exp-fields" data-toggle-when="unchecked">
+                                    N'expire jamais
+                                </label>
+                                <span id="exp-fields" class="inline-fields">
+                                    <input class="input" type="date" name="expDate" value="@expDate" aria-label="Date d'expiration">
+                                    <input class="input" type="time" name="expTime" value="@expTime" aria-label="Heure d'expiration">
+                                    <span class="hint">heure locale</span>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-foot"><button class="btn" type="submit">Enregistrer</button></div>
+            </form>
+        </section>
+
+        <section class="panel" id="groupes">
+            <div class="panel-head"><h2>Groupes</h2><span class="muted">@Model.UserGroups.Count groupe(s)</span></div>
+            @if (Model.UserGroups.Count == 0)
+            {
+                <div class="empty">Aucun groupe.</div>
+            }
+            else
+            {
+                var canOpenGroups = User.IsInRole(Roles.Admin) || User.IsInRole(Roles.DomainAdmin);
+                <div class="rows">
+                    @foreach (var g in Model.UserGroups)
+                    {
+                        var primary = u.IsPrimaryGroup(g.Dn);
+                        <div class="row-item">
+                            <span class="row-icon"><icon name="@(g.IsPrivileged ? "shield" : "group")" small="true" /></span>
+                            <div class="grow">
+                                <div class="title">
+                                    @if (canOpenGroups) { <a asp-page="/Admin/Domain/Group" asp-route-dn="@g.Dn">@g.Cn</a> } else { @g.Cn }
+                                    @if (primary) { <span class="pill accent plain" title="Groupe principal (primaryGroupID) : absent de memberOf">Principal</span> }
+                                    @await Html.PartialAsync("_GroupBadges", g)
+                                </div>
+                                <div class="faint small">@g.TypeLabel</div>
+                            </div>
+                            <div class="row-actions">
+                                @if (primary)
+                                {
+                                    <span class="hint">ne peut pas être retiré</span>
+                                }
+                                else
+                                {
+                                    if (g.CanBePrimary)
+                                    {
+                                        <form method="post" asp-page-handler="SetPrimary" asp-route-sam="@u.Sam"
+                                              data-confirm="Faire de @g.Cn le groupe principal de @u.Sam ? Il restera membre de son groupe principal actuel.">
+                                            <input type="hidden" name="groupDn" value="@g.Dn">
+                                            <button class="btn ghost sm" type="submit" title="Définir comme groupe principal">Principal</button>
+                                        </form>
+                                    }
+                                    <form method="post" asp-page-handler="RemoveGroup" asp-route-sam="@u.Sam"
+                                          data-confirm="Retirer @u.Sam du groupe @g.Cn ?">
+                                        <input type="hidden" name="groupDn" value="@g.Dn">
+                                        <button class="btn ghost sm" type="submit">Retirer</button>
+                                    </form>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            @if (u.PrimaryGroupDn is null && u.PrimaryGroupId > 0)
+            {
+                <div class="list-foot"><span>Groupe principal : RID @u.PrimaryGroupId (introuvable dans l'annuaire).</span></div>
+            }
+            <div class="panel-foot">
+                <form method="get" class="toolbar" action="#groupes">
+                    <input type="hidden" name="sam" value="@u.Sam">
+                    <div class="search">
+                        <icon name="search" small="true" />
+                        <input class="input" name="gq" value="@Model.GroupQuery" placeholder="Ajouter à un groupe… (* = tous)" maxlength="128" aria-label="Rechercher un groupe">
+                    </div>
+                    <button class="btn secondary" type="submit">Chercher</button>
+                </form>
+            </div>
+            @if (Model.GroupResults is { } gr)
+            {
+                if (gr.Total == 0)
+                {
+                    <div class="empty">Aucun groupe trouvé.</div>
+                }
+                else
+                {
+                    <div class="rows">
+                        @foreach (var g in gr.Items)
+                        {
+                            var already = u.IsMemberOf(g.Dn);
+                            <div class="row-item">
+                                <span class="row-icon"><icon name="@(g.IsPrivileged ? "shield" : "group")" small="true" /></span>
+                                <div class="grow">
+                                    <div class="title">@g.Cn @await Html.PartialAsync("_GroupBadges", g)</div>
+                                    <div class="faint small">@(g.TypeLabel + (string.IsNullOrEmpty(g.Description) ? "" : " · " + g.Description))</div>
+                                </div>
+                                @if (already)
+                                {
+                                    <span class="pill ok">Membre</span>
+                                }
+                                else
+                                {
+                                    <form method="post" asp-page-handler="AddGroup" asp-route-sam="@u.Sam">
+                                        <input type="hidden" name="groupDn" value="@g.Dn">
+                                        <button class="btn secondary sm" type="submit"><icon name="plus" small="true" />Ajouter</button>
+                                    </form>
+                                }
+                            </div>
+                        }
+                    </div>
+                    if (gr.HasNext)
+                    {
+                        <div class="list-foot"><span>@gr.Total groupes : seuls les 50 premiers sont affichés, affinez la recherche.</span></div>
+                    }
+                }
+            }
+        </section>
+        @if (Model.VpnEnabled)
+        {
+            <section class="panel" id="vpn">
+                <div class="panel-head">
+                    <h2>Accès VPN</h2>
+                    <span class="muted">@Model.VpnPeers.Count appareil(s)</span>
+                    <a class="btn ghost sm" asp-page="/Admin/Vpn/Index" asp-route-q="@u.Sam">Tout voir</a>
+                </div>
+                @if (Model.VpnError is not null)
+                {
+                    <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.VpnError</span></div></div>
+                }
+                else
+                {
+                    if (Model.VpnPeers.Count == 0)
+                    {
+                        <div class="empty">Aucun accès VPN. Créez-en un ci-dessous : l'utilisateur pourra le télécharger depuis « Mon VPN ».</div>
+                    }
+                    else
+                    {
+                        <div class="rows">
+                            @foreach (var v in Model.VpnPeers)
+                            {
+                                <div class="row-item">
+                                    <span class="row-icon"><icon name="vpn" small="true" /></span>
+                                    <div class="grow">
+                                        <div class="title">
+                                            @if (v.Missing) { @v.Label } else { <a asp-page="/Admin/Vpn/Peer" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId">@v.Label</a> }
+                                            @await Html.PartialAsync("_VpnState", v)
+                                        </div>
+                                        <div class="faint small"><span class="mono">@v.Configuration</span>@(v.Peer is null ? "" : $" · {v.Peer.AllowedIp} · {Ui.Handshake(v.Peer.LatestHandshake)} · {Ui.Data(v.Peer.TotalDataGb)}")</div>
+                                    </div>
+                                    <div class="row-actions">
+                                        @if (v.Peer is { Restricted: true })
+                                        {
+                                            <form method="post" asp-page-handler="VpnSetEnabled" asp-route-sam="@u.Sam" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId">
+                                                <input type="hidden" name="enabled" value="true">
+                                                <button class="icon-btn" type="submit" title="Réactiver" aria-label="Réactiver"><icon name="power" /></button>
+                                            </form>
+                                        }
+                                        else if (v.Peer is not null)
+                                        {
+                                            <a class="icon-btn" asp-page="/Admin/Vpn/Peer" asp-page-handler="Download" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" title="Télécharger le .conf" aria-label="Télécharger"><icon name="download" /></a>
+                                            <form method="post" asp-page-handler="VpnSetEnabled" asp-route-sam="@u.Sam" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId">
+                                                <input type="hidden" name="enabled" value="false">
+                                                <button class="icon-btn" type="submit" title="Désactiver" aria-label="Désactiver"><icon name="lock" /></button>
+                                            </form>
+                                        }
+                                        <form method="post" asp-page-handler="VpnDelete" asp-route-sam="@u.Sam" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId"
+                                              data-confirm="Supprimer définitivement cet accès VPN ?">
+                                            <button class="icon-btn" type="submit" title="Supprimer" aria-label="Supprimer"><icon name="trash" /></button>
+                                        </form>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                    if (Model.VpnConfigurations.Count > 0)
+                    {
+                        <form method="post" asp-page-handler="VpnCreate" asp-route-sam="@u.Sam" class="panel-foot" autocomplete="off">
+                            <select class="input fit" name="configuration" aria-label="Interface">
+                                @foreach (var c in Model.VpnConfigurations)
+                                {
+                                    <option value="@c.Name" selected="@(string.Equals(c.Name, Model.VpnDefaultConfiguration, StringComparison.OrdinalIgnoreCase))">@c.Name</option>
+                                }
+                            </select>
+                            <input class="input fit" name="device" placeholder="Appareil (PC, Téléphone…)" maxlength="24" required aria-label="Nom de l'appareil">
+                            <label class="check"><input type="checkbox" name="psk" value="true" checked> Clé pré-partagée</label>
+                            <button class="btn secondary sm" type="submit"><icon name="plus" small="true" />Nouvel accès</button>
+                        </form>
+                    }
+                }
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Activité</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>UPN</dt><dd class="mono">@(u.Upn ?? "—")</dd>
+                    <dt>Créé le</dt><dd>@Model.Clock.Format(u.Created)</dd>
+                    <dt>Connexion</dt><dd>@Model.Clock.Format(u.LastLogon) <span class="hint">(à ~14 j près)</span></dd>
+                    <dt>Mot de passe</dt><dd>@Model.Clock.Format(u.PasswordLastSet)</dd>
+                    <dt>Expiration</dt><dd>@Model.Clock.Format(u.AccountExpires, "Jamais")</dd>
+                </dl>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Réinitialiser le mot de passe</h2></div>
+            <form method="post" asp-page-handler="ResetPassword" asp-route-sam="@u.Sam" autocomplete="off">
+                <div class="panel-body">
+                    <div class="field"><label for="newPassword">Nouveau mot de passe</label><input class="input" id="newPassword" name="newPassword" type="password" autocomplete="new-password" required></div>
+                    <div class="field"><label for="confirmPassword">Confirmer</label><input class="input" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required></div>
+                    <label class="check"><input type="checkbox" name="mustChange" value="true" checked> Changement obligatoire à la prochaine connexion</label>
+                </div>
+                <div class="panel-foot"><button class="btn secondary" type="submit"><icon name="key" small="true" />Réinitialiser</button></div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Emplacement</h2></div>
+            <div class="panel-body">
+                <form method="post" asp-page-handler="Rename" asp-route-sam="@u.Sam" class="field">
+                    <label for="newCn">Nom de l'objet (CN)</label>
+                    <div class="inline-fields">
+                        <input class="input" id="newCn" name="newCn" value="@u.Cn" maxlength="64" required>
+                        <button class="btn secondary" type="submit">Renommer</button>
+                    </div>
+                </form>
+                <form method="post" asp-page-handler="Move" asp-route-sam="@u.Sam" class="field">
+                    <label for="targetOu">Unité d'organisation</label>
+                    <div class="inline-fields">
+                        @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("targetOu", Model.Containers, Selected: LdapSyntax.Parent(u.Dn), Id: "targetOu"))
+                        <button class="btn secondary" type="submit"><icon name="move" small="true" />Déplacer</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        @if (!Model.IsSelf)
+        {
+            <section class="panel danger">
+                <div class="panel-head"><h2>Supprimer le compte</h2></div>
+                <form method="post" asp-page-handler="Delete" asp-route-sam="@u.Sam" autocomplete="off">
+                    <div class="panel-body">
+                        <p class="small muted">Irréversible. Saisissez <code>@u.Sam</code> pour confirmer.</p>
+                        <input class="input mono" name="confirmSam" placeholder="@u.Sam" required aria-label="Confirmation">
+                    </div>
+                    <div class="panel-foot"><button class="btn danger" type="submit"><icon name="trash" small="true" />Supprimer définitivement</button></div>
+                </form>
+            </section>
+        }
+    </div>
+</div>

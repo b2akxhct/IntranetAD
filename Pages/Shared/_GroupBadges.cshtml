@@ -1,0 +1,13 @@
+@model IntranetAD.Infrastructure.Ldap.AdGroup
+@if (Model.IsBuiltin)
+{
+    <span class="pill plain" title="Groupe intégré de Windows (conteneur Builtin)">Intégré</span>
+}
+else if (Model.IsCritical)
+{
+    <span class="pill plain" title="Objet système critique créé avec le domaine">Système</span>
+}
+@if (Model.IsPrivileged)
+{
+    <span class="pill warn plain" title="adminCount=1 : protégé par l'AD (AdminSDHolder), membres non modifiables depuis le portail">Privilégié</span>
+}

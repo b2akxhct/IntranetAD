@@ -1,0 +1,232 @@
+@page
+@model IntranetAD.Pages.Admin.IndexModel
+@using IntranetAD.Services.Monitoring
+@{
+    ViewData["Title"] = "Tableau de bord";
+    ViewData["Section"] = "dashboard";
+    var acc = Model.Accounts?.Data;
+    var vpn = Model.Vpn?.Data;
+    var pve = Model.Proxmox?.Data;
+    var audit = Model.Audit?.Data;
+    var o = Model.Dashboard.Options;
+    var services = Model.Services;
+    var down = services.Count(s => s.State is ServiceState.Down or ServiceState.Degraded);
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Tableau de bord</h1>
+            <p class="lede">Comptes à traiter, état des services et des intégrations.</p>
+        </div>
+        <div class="actions">
+            <a class="btn secondary" asp-page="/Admin/Index" asp-route-refresh="true"><icon name="sync" small="true" />Actualiser</a>
+        </div>
+    </div>
+}
+
+<div class="stats">
+    @if (acc is not null)
+    {
+        <a class="stat" asp-page="/Admin/Users/Index" asp-route-q="*" asp-route-state="Enabled">
+            <span class="label"><icon name="users" small="true" />Comptes actifs</span>
+            <span class="value">@acc.Enabled</span>
+            <span class="sub">@acc.Disabled désactivé(s) · @acc.Total au total</span>
+        </a>
+        <a class="stat @(acc.Locked.Count > 0 ? "err" : "")" asp-page="/Admin/Users/Index" asp-route-q="*" asp-route-state="Locked">
+            <span class="label"><icon name="lock" small="true" />Verrouillés</span>
+            <span class="value">@acc.Locked.Count</span>
+            <span class="sub">trop d'échecs de mot de passe</span>
+        </a>
+        <div class="stat @(acc.PasswordExpired.Count > 0 ? "err" : acc.PasswordExpiring.Count > 0 ? "warn" : "")">
+            <span class="label"><icon name="key" small="true" />Mots de passe</span>
+            <span class="value">@(acc.PasswordExpired.Count + acc.PasswordExpiring.Count)</span>
+            <span class="sub">@acc.PasswordExpired.Count expiré(s) · @acc.PasswordExpiring.Count sous @o.PasswordExpiryWarningDays j</span>
+        </div>
+        <div class="stat @(acc.Inactive.Count > 0 ? "warn" : "")">
+            <span class="label"><icon name="clock" small="true" />Inactifs</span>
+            <span class="value">@acc.Inactive.Count</span>
+            <span class="sub">sans connexion depuis @o.InactiveDays j</span>
+        </div>
+    }
+    @if (vpn is not null)
+    {
+        <a class="stat" asp-page="/Admin/Vpn/Index">
+            <span class="label"><icon name="vpn" small="true" />VPN</span>
+            <span class="value">@vpn.Connected</span>
+            <span class="sub">connecté(s) · @vpn.Active accès actif(s)</span>
+        </a>
+    }
+    @if (pve is not null)
+    {
+        var online = pve.Nodes.Count(n => n.Online);
+        <a class="stat @(online < pve.Nodes.Count ? "err" : "")" asp-page="/Admin/Proxmox">
+            <span class="label"><icon name="server" small="true" />Proxmox</span>
+            <span class="value">@pve.Running</span>
+            <span class="sub">VM/CT en marche · @online/@pve.Nodes.Count nœud(s)</span>
+        </a>
+    }
+    <div class="stat @(down > 0 ? "err" : services.Count > 0 ? "ok" : "")">
+        <span class="label"><icon name="pulse" small="true" />Services</span>
+        <span class="value">@(services.Count - down)/@services.Count</span>
+        <span class="sub">@(down > 0 ? $"{down} en panne" : services.Count > 0 ? "tous en ligne" : "premier test en cours")</span>
+    </div>
+    @if (audit is not null)
+    {
+        <a class="stat @(audit.LoginFailures24h >= 10 ? "warn" : "")" asp-page="/Admin/Audit" asp-route-act="login" asp-route-result="fail">
+            <span class="label"><icon name="shield" small="true" />Connexions refusées</span>
+            <span class="value">@audit.LoginFailures24h</span>
+            <span class="sub">sur 24 h · @audit.Actions24h action(s) tracée(s)</span>
+        </a>
+    }
+</div>
+
+<div class="dash-grid">
+    <div class="col">
+        @if (Model.Accounts is not null)
+        {
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>À traiter</h2>
+                    @if (acc is not null) { <span class="muted">mis à jour @Model.Clock.Format(acc.LoadedAt)</span> }
+                </div>
+                @if (Model.Accounts.Error is not null)
+                {
+                    <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.Accounts.Error</span></div></div>
+                }
+                else if (acc is not null)
+                {
+                    var nothing = acc.Locked.Count + acc.PasswordExpired.Count + acc.PasswordExpiring.Count + acc.MustChange.Count
+                                  + acc.AccountExpired.Count + acc.AccountExpiring.Count + acc.Inactive.Count == 0;
+                    if (nothing)
+                    {
+                        <div class="empty">Rien à signaler dans le périmètre géré.</div>
+                    }
+                    @await Html.PartialAsync("_AccountList", new AccountListModel("Verrouillés", acc.Locked, "none", Unlock: true))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel("Mot de passe expiré", acc.PasswordExpired, "pwd"))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel($"Mot de passe expirant sous {o.PasswordExpiryWarningDays} jours", acc.PasswordExpiring, "pwd"))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel("Changement de mot de passe imposé", acc.MustChange, "none"))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel("Compte expiré", acc.AccountExpired, "account"))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel($"Compte expirant sous {o.AccountExpiryWarningDays} jours", acc.AccountExpiring, "account"))
+                    @await Html.PartialAsync("_AccountList", new AccountListModel($"Inactifs depuis plus de {o.InactiveDays} jours", acc.Inactive, "logon"))
+                    @if (acc.Truncated)
+                    {
+                        <div class="list-foot"><span>Liste limitée aux premiers comptes (Ldap:MaxResults).</span></div>
+                    }
+                }
+            </section>
+        }
+
+        @if (Model.Audit is not null)
+        {
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Activité récente</h2>
+                    <a class="btn ghost sm" asp-page="/Admin/Audit"><icon name="list" small="true" />Journal complet</a>
+                </div>
+                @if (Model.Audit.Error is not null)
+                {
+                    <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.Audit.Error</span></div></div>
+                }
+                else if (audit is not null)
+                {
+                    if (audit.Recent.Count == 0)
+                    {
+                        <div class="empty">Aucune action enregistrée pour l'instant.</div>
+                    }
+                    else
+                    {
+                        @await Html.PartialAsync("_AuditRows", audit.Recent)
+                    }
+                    if (audit.RecentFailures.Count > 0)
+                    {
+                        <div class="sub-head">Échecs des 7 derniers jours</div>
+                        @await Html.PartialAsync("_AuditRows", audit.RecentFailures)
+                    }
+                }
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>État des services</h2>
+                @if (Model.IsAdmin) { <a class="btn ghost sm" asp-page="/Admin/Tools"><icon name="catalog" small="true" />Catalogue</a> }
+            </div>
+            @if (services.Count == 0)
+            {
+                <div class="empty">Premier test en cours : actualisez dans une minute.</div>
+            }
+            else
+            {
+                <div class="rows">
+                    @foreach (var s in services)
+                    {
+                        <div class="row-item">
+                            <span class="row-icon"><icon name="@(s.Kind == "integration" ? "link" : "grid")" small="true" /></span>
+                            <div class="grow">
+                                <div class="title">@s.Name</div>
+                                <div class="faint small" title="@s.Url">@s.Detail@(s.LatencyMs is { } ms ? $" · {ms} ms" : "")</div>
+                            </div>
+                            <span class="pill @s.PillClass" title="Depuis le @Model.Clock.Format(s.Since) · testé le @Model.Clock.Format(s.CheckedAt)">@s.Label</span>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (Model.Proxmox is not null)
+        {
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Proxmox VE</h2>
+                    @if (pve is not null) { <span class="muted">version @pve.Version</span> }
+                    <a class="btn ghost sm" asp-page="/Admin/Proxmox"><icon name="server" small="true" />Détails</a>
+                </div>
+                @if (Model.Proxmox.Error is not null)
+                {
+                    <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.Proxmox.Error</span></div></div>
+                }
+                else if (pve is not null)
+                {
+                    @await Html.PartialAsync("_PveNodes", pve.Nodes)
+                    <div class="list-foot"><span>@pve.Running VM/CT en marche · @pve.Stopped arrêté(s)</span></div>
+                }
+            </section>
+        }
+
+        @if (Model.Vpn is not null)
+        {
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>VPN</h2>
+                    <a class="btn ghost sm" asp-page="/Admin/Vpn/Index"><icon name="vpn" small="true" />Gérer</a>
+                </div>
+                @if (Model.Vpn.Error is not null)
+                {
+                    <div class="panel-body"><div class="alert err"><icon name="alert" /><span>@Model.Vpn.Error</span></div></div>
+                }
+                else if (vpn is not null)
+                {
+                    <div class="rows">
+                        @foreach (var c in vpn.Interfaces)
+                        {
+                            <div class="row-item">
+                                <span class="row-icon"><icon name="vpn" small="true" /></span>
+                                <div class="grow">
+                                    <div class="title"><span class="mono">@c.Name</span></div>
+                                    <div class="faint small">@c.ConnectedPeers connecté(s) / @c.TotalPeers peer(s) · @Ui.Data(c.TotalDataGb)</div>
+                                </div>
+                                @if (c.Running) { <span class="pill ok">En service</span> } else { <span class="pill err">Arrêtée</span> }
+                            </div>
+                        }
+                    </div>
+                    <div class="list-foot">
+                        <span>@vpn.Total peer(s) · @vpn.Disabled désactivé(s)@(vpn.Orphans > 0 ? $" · {vpn.Orphans} sans compte" : "")@(vpn.Missing > 0 ? $" · {vpn.Missing} introuvable(s)" : "")</span>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+</div>

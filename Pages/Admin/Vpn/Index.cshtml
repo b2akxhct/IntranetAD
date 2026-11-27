@@ -1,0 +1,225 @@
+@page
+@model IntranetAD.Pages.Admin.Vpn.IndexModel
+@{
+    ViewData["Title"] = "VPN";
+    ViewData["Section"] = "vpn";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>VPN WireGuard</h1>
+            <p class="lede">Accès gérés via WGDashboard. Chaque peer est rattaché à un compte AD : un compte désactivé ou supprimé perd ses accès.</p>
+        </div>
+    </div>
+}
+
+@if (!Model.Enabled)
+{
+    <div class="alert warn"><icon name="alert" /><span>L'intégration VPN n'est pas configurée : renseignez <code>WireGuard:BaseUrl</code> et <code>WireGuard:ApiKey</code>.</span></div>
+    return;
+}
+@if (Model.LoadError is not null)
+{
+    <div class="alert err"><icon name="alert" /><span>@Model.LoadError</span></div>
+    return;
+}
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Interfaces</h2><span class="muted">@Model.Configurations.Count interface(s)</span></div>
+            @if (Model.Configurations.Count == 0)
+            {
+                <div class="empty">Aucune interface WireGuard visible (vérifiez <code>WireGuard:AllowedConfigurations</code>).</div>
+            }
+            else
+            {
+                <div class="rows">
+                    @foreach (var c in Model.Configurations)
+                    {
+                        <div class="row-item">
+                            <span class="row-icon"><icon name="vpn" small="true" /></span>
+                            <div class="grow">
+                                <div class="title">
+                                    <span class="mono">@c.Name</span>
+                                    @if (c.Running) { <span class="pill ok">En service</span> } else { <span class="pill err">Arrêtée</span> }
+                                </div>
+                                <div class="faint small">@c.Address · port @c.ListenPort · @c.ConnectedPeers connecté(s) / @c.TotalPeers peer(s) · @Ui.Data(c.TotalDataGb)</div>
+                            </div>
+                            <form method="post" asp-page-handler="Toggle" asp-route-iface="@c.Name" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q"
+                                  data-confirm="@(c.Running ? $"Éteindre {c.Name} ? Tous les utilisateurs connectés seront coupés." : $"Allumer {c.Name} ?")">
+                                <button class="btn @(c.Running ? "danger-outline" : "secondary") sm" type="submit"><icon name="power" small="true" />@(c.Running ? "Éteindre" : "Allumer")</button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <form method="get" class="panel-body">
+                <div class="toolbar">
+                    <div class="search">
+                        <icon name="search" small="true" />
+                        <input class="input" name="q" value="@Model.Q" placeholder="Compte, appareil, IP…" maxlength="64" aria-label="Rechercher">
+                    </div>
+                    <select class="input" name="config" aria-label="Interface">
+                        <option value="">Toutes les interfaces</option>
+                        @foreach (var c in Model.Configurations)
+                        {
+                            <option value="@c.Name" selected="@(string.Equals(c.Name, Model.Config, StringComparison.OrdinalIgnoreCase))">@c.Name</option>
+                        }
+                    </select>
+                    <select class="input" name="state" aria-label="État">
+                        <option value="" selected="@(string.IsNullOrEmpty(Model.State))">Tous les états</option>
+                        <option value="connected" selected="@(Model.State == "connected")">Connectés</option>
+                        <option value="active" selected="@(Model.State == "active")">Actifs</option>
+                        <option value="disabled" selected="@(Model.State == "disabled")">Désactivés</option>
+                        <option value="orphan" selected="@(Model.State == "orphan")">Orphelins (@Model.OrphanCount)</option>
+                        <option value="missing" selected="@(Model.State == "missing")">Introuvables (@Model.MissingCount)</option>
+                    </select>
+                    <button class="btn secondary" type="submit">Filtrer</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <form id="vpnBulk" method="post" asp-page-handler="Bulk" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q"
+                  class="panel-head" data-confirm="Appliquer cette action à tous les peers cochés ?">
+                <h2>@Model.Peers.Count peer(s)</h2>
+                @if (Model.Peers.Count != Model.TotalCount) { <span class="muted">sur @Model.TotalCount</span> }
+                <select class="input fit" name="bulkAction" aria-label="Action groupée">
+                    <option value="disable">Désactiver</option>
+                    <option value="enable">Réactiver</option>
+                    <option value="delete">Supprimer</option>
+                </select>
+                <button class="btn secondary sm" type="submit">Appliquer à la sélection</button>
+            </form>
+            @if (Model.Peers.Count == 0)
+            {
+                <div class="empty">Aucun peer ne correspond à ces filtres.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                        <tr>
+                            <th class="w-check"><input type="checkbox" data-select-all="input[name='items']" aria-label="Tout sélectionner"></th>
+                            <th>Appareil</th>
+                            <th>Compte</th>
+                            <th class="hide-sm">Adresse</th>
+                            <th class="hide-sm">Dernier contact</th>
+                            <th class="hide-sm">Trafic</th>
+                            <th>État</th>
+                            <th class="w-actions"></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var v in Model.Peers)
+                        {
+                            <tr>
+                                <td>@if (!v.Missing) { <input type="checkbox" form="vpnBulk" name="items" value="@($"{v.Configuration}|{v.PeerId}")" aria-label="Sélectionner"> }</td>
+                                <td>
+                                    @if (v.Missing)
+                                    {
+                                        <strong>@v.Label</strong>
+                                    }
+                                    else
+                                    {
+                                        <a asp-page="Peer" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId"><strong>@v.Label</strong></a>
+                                    }
+                                    <div class="faint small mono">@v.Configuration</div>
+                                </td>
+                                <td>
+                                    @if (v.Assignment is { } a)
+                                    {
+                                        <a class="cell-user" asp-page="/Admin/Users/Details" asp-route-sam="@a.Sam">
+                                            <span class="avatar @Ui.AvatarClass(a.Sam)">@Ui.Initials(a.Sam)</span>
+                                            <span><span class="sam">@a.Sam</span>@if (a.OwnerMissingSince is not null) { <span class="pill warn plain">compte introuvable</span> }</span>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-page-handler="Assign" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q" class="inline-fields">
+                                            <input class="input mono" name="sam" placeholder="identifiant AD" maxlength="20" required aria-label="Rattacher à un compte">
+                                            <button class="btn secondary sm" type="submit" title="Rattacher à ce compte"><icon name="link" small="true" />Rattacher</button>
+                                        </form>
+                                    }
+                                </td>
+                                <td class="hide-sm mono">@(v.Peer?.AllowedIp ?? "—")</td>
+                                <td class="hide-sm">@(v.Peer is null ? "—" : Ui.Handshake(v.Peer.LatestHandshake))</td>
+                                <td class="hide-sm">@(v.Peer is null ? "—" : Ui.Data(v.Peer.TotalDataGb))</td>
+                                <td>@await Html.PartialAsync("_VpnState", v)</td>
+                                <td class="w-actions">
+                                    <div class="row-actions">
+                                        @if (v.Peer is { Restricted: true })
+                                        {
+                                            <form method="post" asp-page-handler="SetEnabled" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q">
+                                                <input type="hidden" name="enabled" value="true">
+                                                <button class="icon-btn" type="submit" title="Réactiver" aria-label="Réactiver"><icon name="power" /></button>
+                                            </form>
+                                        }
+                                        else if (v.Peer is not null)
+                                        {
+                                            <form method="post" asp-page-handler="SetEnabled" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q">
+                                                <input type="hidden" name="enabled" value="false">
+                                                <button class="icon-btn" type="submit" title="Désactiver" aria-label="Désactiver"><icon name="lock" /></button>
+                                            </form>
+                                        }
+                                        <form method="post" asp-page-handler="Delete" asp-route-pc="@v.Configuration" asp-route-pid="@v.PeerId" asp-route-config="@Model.Config" asp-route-state="@Model.State" asp-route-q="@Model.Q"
+                                              data-confirm="@(v.Missing ? "Retirer ce rattachement ?" : "Supprimer définitivement ce peer ?")">
+                                            <button class="icon-btn" type="submit" title="Supprimer" aria-label="Supprimer"><icon name="trash" /></button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Nouvel accès</h2></div>
+            <form method="post" asp-page-handler="Create" autocomplete="off">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="new-sam">Compte AD</label>
+                        <input class="input mono" id="new-sam" name="sam" placeholder="prenom.nom" maxlength="20" required>
+                    </div>
+                    <div class="field">
+                        <label for="new-config">Interface</label>
+                        <select class="input" id="new-config" name="configuration" required>
+                            @foreach (var c in Model.Configurations)
+                            {
+                                <option value="@c.Name" selected="@(string.Equals(c.Name, Model.DefaultConfiguration, StringComparison.OrdinalIgnoreCase))">@c.Name (@c.Address)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="new-device">Appareil</label>
+                        <input class="input" id="new-device" name="device" placeholder="PC, Téléphone…" maxlength="24" required>
+                    </div>
+                    <label class="check"><input type="checkbox" name="psk" value="true" checked> Clé pré-partagée (recommandé)</label>
+                    <p class="hint">IP, DNS et routes : valeurs par défaut de WGDashboard, modifiables ensuite.@if (Model.MaxPeersPerUser > 0) { <text> Maximum @Model.MaxPeersPerUser appareil(s) par compte.</text> }</p>
+                </div>
+                <div class="panel-foot"><button class="btn block" type="submit"><icon name="plus" small="true" />Créer l'accès</button></div>
+            </form>
+        </section>
+        <section class="panel">
+            <div class="panel-head"><h2>Synchronisation AD</h2></div>
+            <div class="panel-body">
+                <p class="small muted">Toutes les quelques minutes, le portail vérifie les comptes rattachés :</p>
+                <dl class="facts small">
+                    <dt>Compte désactivé ou expiré</dt><dd>peers désactivés, puis réactivés au retour du compte</dd>
+                    <dt>Compte supprimé</dt><dd>peers désactivés aussitôt, supprimés après le délai de grâce</dd>
+                </dl>
+            </div>
+        </section>
+    </div>
+</div>

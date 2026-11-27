@@ -1,0 +1,12 @@
+@model ContainerSelectModel
+<select class="input" id="@Model.Id" name="@Model.Name" required="@Model.Required">
+    @if (Model.Placeholder is not null)
+    {
+        <option value="">@Model.Placeholder</option>
+    }
+    @foreach (var c in Model.Options)
+    {
+        if (Model.OnlyOus && !c.IsOu) { continue; }
+        <option value="@c.Dn" selected="@(LdapSyntax.SameDn(c.Dn, Model.Selected))" title="@c.Dn">@c.Label</option>
+    }
+</select>

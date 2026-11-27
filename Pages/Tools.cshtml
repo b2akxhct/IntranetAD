@@ -1,0 +1,89 @@
+@page
+@model ToolsModel
+@{
+    ViewData["Title"] = "Mes outils";
+    ViewData["Section"] = "tools";
+    var loginBase = string.IsNullOrWhiteSpace(Model.LoginBase) ? User.Identity!.Name : Model.LoginBase;
+    // Défense en profondeur : seules les URL http(s) sont rendues cliquables (pas de javascript:).
+    var tools = Model.Tools.Where(t => InputRules.IsHttpUrl(t.Url)).ToList();
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Mon espace</div>
+            <h1>Mes outils</h1>
+            <p class="lede">Les services auxquels votre compte donne accès.</p>
+        </div>
+    </div>
+}
+@if (tools.Count == 0 && !Model.PterodactylEnabled)
+{
+    <section class="panel"><div class="empty">Aucun outil n'est disponible pour votre compte pour l'instant.</div></section>
+}
+<div class="tiles">
+    @if (Model.PterodactylEnabled)
+    {
+        <article class="tile">
+            <div class="tile-head">
+                <span class="tile-logo l1">PT</span>
+                <div><h2>Pterodactyl</h2><span class="desc">Serveurs de jeu</span></div>
+            </div>
+            <p class="desc">Crée ou met à jour ton compte du panel à partir de ton profil (email, nom, prénom).</p>
+            <form method="post" asp-page-handler="PteroSync" class="inline-fields" autocomplete="off">
+                <input class="input" type="password" name="pteroPassword" placeholder="Mot de passe du panel"
+                       autocomplete="new-password" minlength="8" required aria-label="Mot de passe Pterodactyl">
+                <button class="btn secondary" type="submit"><icon name="sync" small="true" />Synchroniser</button>
+            </form>
+            <div class="foot">
+                <a class="btn" href="@Model.PterodactylUrl" target="_blank" rel="noopener noreferrer"><icon name="ext" small="true" />Ouvrir le panel</a>
+            </div>
+        </article>
+    }
+
+    @foreach (var t in tools)
+    {
+        var hasIcon = InputRules.IsHttpUrl(t.Icon) || (t.Icon.StartsWith('/') && !t.Icon.StartsWith("//"));
+        <article class="tile">
+            <div class="tile-head">
+                @if (hasIcon)
+                {
+                    <img class="tile-logo" src="@t.Icon" alt="" loading="lazy" referrerpolicy="no-referrer">
+                }
+                else
+                {
+                    <span class="tile-logo @Ui.LogoClass(t.Title)">@Ui.Initials(t.Title)</span>
+                }
+                <div>
+                    <h2>@t.Title</h2>
+                    @if (!string.IsNullOrEmpty(t.Description))
+                    {
+                        <span class="desc">@t.Description</span>
+                    }
+                </div>
+            </div>
+            @if (!string.IsNullOrEmpty(t.Instructions))
+            {
+                <div class="note">@t.Instructions</div>
+            }
+            @if (t.ShowLoginHint && (t.LoginHintPrefix.Length > 0 || t.LoginHintSuffix.Length > 0))
+            {
+                <p class="small muted">Identifiant attendu : <code>@t.LoginHintPrefix<strong>@loginBase</strong>@t.LoginHintSuffix</code></p>
+            }
+            @if (Model.Status(t) is { } st)
+            {
+                <div class="status" title="Testé le @Model.Clock.Format(st.CheckedAt)@(st.State == IntranetAD.Services.Monitoring.ServiceState.Up ? "" : " · " + st.Detail)">
+                    <span class="pill @st.PillClass">@st.Label</span>
+                    @if (st.State == IntranetAD.Services.Monitoring.ServiceState.Up && st.LatencyMs is { } ms) { <span>@ms ms</span> }
+                    @if (st.State != IntranetAD.Services.Monitoring.ServiceState.Up) { <span>depuis le @Model.Clock.Format(st.Since)</span> }
+                </div>
+            }
+            <div class="foot">
+                <a class="btn" href="@t.Url" target="_blank" rel="noopener noreferrer"><icon name="ext" small="true" />Ouvrir</a>
+                @foreach (var g in t.GroupCns)
+                {
+                    <span class="pill plain">@g</span>
+                }
+            </div>
+        </article>
+    }
+</div>

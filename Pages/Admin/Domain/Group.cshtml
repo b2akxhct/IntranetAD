@@ -1,0 +1,147 @@
+@page
+@model IntranetAD.Pages.Admin.Domain.GroupModel
+@{
+    var g = Model.Group!;
+    var m = Model.Members!;
+    ViewData["Title"] = g.Cn;
+    ViewData["Section"] = "groups";
+    var canOpenUsers = User.IsInRole(Roles.Admin) || User.IsInRole(Roles.UserAdmin);
+}
+@section PageHead {
+    <div class="page-head">
+        <div class="identity">
+            <span class="row-icon"><icon name="@(g.IsPrivileged ? "shield" : "group")" /></span>
+            <div>
+                <div class="crumbs"><a asp-page="Groups" asp-route-q="*">Groupes</a><icon name="chev" /><span>@g.Cn</span></div>
+                <div class="title-row">
+                    <h1>@g.Cn</h1>
+                    @await Html.PartialAsync("_GroupBadges", g)
+                </div>
+                @Ui.Dn(g.Dn)
+            </div>
+        </div>
+    </div>
+}
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <form method="get" class="panel-head">
+                <input type="hidden" name="dn" value="@g.Dn">
+                <h2>@m.Total membre(s)</h2>
+                <div class="search">
+                    <icon name="search" small="true" />
+                    <input class="input" name="q" value="@Model.Q" placeholder="Filtrer les membres…" maxlength="64" aria-label="Filtrer les membres">
+                </div>
+                <button class="btn secondary sm" type="submit">Filtrer</button>
+            </form>
+            @if (m.Total == 0)
+            {
+                <div class="empty">Aucun membre@(string.IsNullOrWhiteSpace(Model.Q) ? "." : " ne correspond à ce filtre.")</div>
+            }
+            else
+            {
+                <div class="rows">
+                    @foreach (var member in m.Items)
+                    {
+                        <div class="row-item">
+                            @if (member.Kind == "user")
+                            {
+                                <span class="avatar @Ui.AvatarClass(member.Sam)">@Ui.Initials(member.Name)</span>
+                            }
+                            else
+                            {
+                                <span class="row-icon"><icon name="@(member.Kind == "group" ? "group" : "grid")" small="true" /></span>
+                            }
+                            <div class="grow">
+                                <div class="title">
+                                    @if (member.Kind == "user" && canOpenUsers && member.Sam is not null)
+                                    {
+                                        <a asp-page="/Admin/Users/Details" asp-route-sam="@member.Sam">@member.Name</a>
+                                    }
+                                    else if (member.Kind == "group")
+                                    {
+                                        <a asp-page="Group" asp-route-dn="@member.Dn">@member.Name</a>
+                                    }
+                                    else
+                                    {
+                                        @member.Name
+                                    }
+                                    @if (member.Kind != "user") { <span class="pill plain">@member.KindLabel</span> }
+                                    @if (member.ViaPrimaryGroup) { <span class="pill accent plain" title="Membre parce que c'est son groupe principal (primaryGroupID)">groupe principal</span> }
+                                    @if (member.Disabled) { <span class="pill err plain">Désactivé</span> }
+                                </div>
+                                <div class="faint small mono">@(member.Sam ?? LdapSyntax.Parent(member.Dn))</div>
+                            </div>
+                            @if (Model.ReadOnlyReason is null && member.Kind == "user" && !member.ViaPrimaryGroup)
+                            {
+                                <form method="post" asp-page-handler="RemoveMember" asp-route-dn="@g.Dn" asp-route-q="@Model.Q" asp-route-p="@m.Page"
+                                      data-confirm="Retirer @(member.Sam ?? member.Name) du groupe @g.Cn ?">
+                                    <input type="hidden" name="memberDn" value="@member.Dn">
+                                    <button class="btn ghost sm" type="submit">Retirer</button>
+                                </form>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="list-foot">
+                    <span>Page @m.Page sur @m.TotalPages</span>
+                    <div class="pager">
+                        @if (m.HasPrevious)
+                        {
+                            <a class="btn secondary sm" asp-page="Group" asp-route-dn="@g.Dn" asp-route-q="@Model.Q" asp-route-p="@(m.Page - 1)"><icon name="back" small="true" />Précédent</a>
+                        }
+                        @if (m.HasNext)
+                        {
+                            <a class="btn secondary sm" asp-page="Group" asp-route-dn="@g.Dn" asp-route-q="@Model.Q" asp-route-p="@(m.Page + 1)">Suivant<icon name="chev" small="true" /></a>
+                        }
+                    </div>
+                </div>
+            }
+            @if (m.Truncated)
+            {
+                <div class="list-foot"><span>Liste limitée à @m.Total membres : utilisez le filtre.</span></div>
+            }
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Informations</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>Type</dt><dd>@g.TypeLabel</dd>
+                    <dt>Nom pré-2000</dt><dd class="mono">@(g.Sam ?? "—")</dd>
+                    <dt>Description</dt><dd>@(string.IsNullOrWhiteSpace(g.Description) ? "—" : g.Description)</dd>
+                    <dt>SID</dt><dd class="mono">@(g.Sid ?? "—")</dd>
+                    <dt>Groupe principal</dt><dd>@(g.CanBePrimary ? "possible" : "impossible (intégré, local ou distribution)")</dd>
+                </dl>
+                @if (g.Rid == 513)
+                {
+                    <p class="hint">« Utilisateurs du domaine » est le groupe principal par défaut : la plupart de ses membres le sont via leur groupe principal, ils n'apparaissent pas dans l'attribut <code>member</code>.</p>
+                }
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Ajouter un membre</h2></div>
+            @if (Model.ReadOnlyReason is not null)
+            {
+                <div class="panel-body"><div class="alert warn"><icon name="lock" /><span>@Model.ReadOnlyReason</span></div></div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="AddMember" asp-route-dn="@g.Dn" autocomplete="off">
+                    <div class="panel-body">
+                        <div class="field">
+                            <label for="add-sam">Identifiant du compte</label>
+                            <input class="input mono" id="add-sam" name="sam" placeholder="prenom.nom" maxlength="20" required>
+                            <span class="hint">Compte du périmètre géré par le portail.</span>
+                        </div>
+                    </div>
+                    <div class="panel-foot"><button class="btn block" type="submit"><icon name="plus" small="true" />Ajouter</button></div>
+                </form>
+            }
+        </section>
+    </div>
+</div>

@@ -1,0 +1,19 @@
+@page
+@model AccessDeniedModel
+@{
+    ViewData["Title"] = "Accès refusé";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <h1>Accès refusé</h1>
+            <p class="lede">Votre compte n'a pas les droits nécessaires pour cette page.</p>
+        </div>
+    </div>
+}
+<section class="panel">
+    <div class="panel-body">
+        <p class="muted">Si vous pensez que c'est une erreur, demandez à un administrateur de vous ajouter au groupe adéquat, puis reconnectez-vous.</p>
+        <div><a class="btn secondary" asp-page="/Profile"><icon name="back" small="true" />Retour à mon profil</a></div>
+    </div>
+</section>

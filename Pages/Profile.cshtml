@@ -1,0 +1,126 @@
+@page
+@model ProfileModel
+@{
+    ViewData["Title"] = "Mon profil";
+    ViewData["Section"] = "profile";
+    var me = Model.Me;
+}
+@if (me is null)
+{
+    <div class="alert err" role="alert"><icon name="alert" /><span>Impossible de charger votre profil depuis l'annuaire.</span></div>
+    return;
+}
+@section PageHead {
+    @if (Model.Me is { } m)
+    {
+        <div class="page-head">
+            <div class="identity">
+                <span class="avatar lg @Ui.AvatarClass(m.Sam)">@Ui.Initials(m.Label)</span>
+                <div>
+                    <div class="crumbs">Mon espace</div>
+                    <h1>Bonjour @(string.IsNullOrWhiteSpace(m.GivenName) ? m.Sam : m.GivenName)</h1>
+                    <div class="meta">
+                        <span class="mono">@m.Sam</span>
+                        @if (!string.IsNullOrWhiteSpace(m.Mail))
+                        {
+                            <span><icon name="mail" small="true" />@m.Mail</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Informations personnelles</h2><span class="muted">Visibles dans l'annuaire</span></div>
+            <form method="post" asp-page-handler="Update" autocomplete="off">
+                <div class="panel-body">
+                    <div class="fields">
+                        <div class="field">
+                            <label for="givenName">Prénom</label>
+                            <input class="input" id="givenName" name="givenName" value="@me.GivenName" maxlength="64">
+                        </div>
+                        <div class="field">
+                            <label for="sn">Nom</label>
+                            <input class="input" id="sn" name="sn" value="@me.Sn" maxlength="64">
+                        </div>
+                        <div class="field">
+                            <label for="mail">Email</label>
+                            <input class="input" id="mail" name="mail" type="email" value="@me.Mail" maxlength="256">
+                        </div>
+                        <div class="field">
+                            <label for="telephone">Téléphone</label>
+                            <input class="input" id="telephone" name="telephone" type="tel" value="@me.Telephone" maxlength="32">
+                            <span class="hint">06 12 34 56 78 ou +33612345678</span>
+                        </div>
+                        <div class="field span-2">
+                            <label for="address">Adresse</label>
+                            <input class="input" id="address" name="address" value="@me.StreetAddress" maxlength="1024">
+                        </div>
+                        <div class="field span-2">
+                            <label for="website">Site web</label>
+                            <input class="input" id="website" name="website" type="url" value="@me.HomePage" maxlength="512" placeholder="https://">
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-foot"><button class="btn" type="submit">Enregistrer</button></div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Mes groupes</h2><span class="muted">@me.AllGroups.Count groupe(s)</span></div>
+            <div class="panel-body">
+                @if (me.AllGroups.Count == 0)
+                {
+                    <p class="muted">Aucun groupe.</p>
+                }
+                else
+                {
+                    <div class="tags">
+                        @foreach (var g in me.AllGroups.OrderByDescending(me.IsPrimaryGroup).ThenBy(LdapSyntax.FirstValue, StringComparer.OrdinalIgnoreCase))
+                        {
+                            <span class="tag" title="@g"><icon name="group" small="true" />@LdapSyntax.FirstValue(g) @if (me.IsPrimaryGroup(g)) { <span class="faint">· principal</span> }</span>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Mot de passe</h2></div>
+            <form method="post" asp-page-handler="ChangePassword" autocomplete="off">
+                <div class="panel-body">
+                    <div class="field">
+                        <label for="currentPassword">Mot de passe actuel</label>
+                        <input class="input" id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required>
+                    </div>
+                    <div class="field">
+                        <label for="newPassword">Nouveau mot de passe</label>
+                        <input class="input" id="newPassword" name="newPassword" type="password" autocomplete="new-password" required>
+                    </div>
+                    <div class="field">
+                        <label for="confirmPassword">Confirmer</label>
+                        <input class="input" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+                    </div>
+                </div>
+                <div class="panel-foot"><button class="btn" type="submit"><icon name="key" small="true" />Changer le mot de passe</button></div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Mon compte</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>UPN</dt><dd class="mono">@(me.Upn ?? "—")</dd>
+                    <dt>Mot de passe</dt><dd>changé le @Model.Clock.Format(me.PasswordLastSet)</dd>
+                    <dt>Expiration</dt><dd>@Model.Clock.Format(me.AccountExpires, "Jamais")</dd>
+                    <dt>Rôle</dt><dd><span class="pill accent plain">@Ui.RoleLabel(User)</span></dd>
+                </dl>
+            </div>
+        </section>
+    </div>
+</div>

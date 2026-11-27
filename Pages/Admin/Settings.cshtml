@@ -1,0 +1,101 @@
+@page
+@model IntranetAD.Pages.Admin.SettingsModel
+@{
+    ViewData["Title"] = "Paramètres";
+    ViewData["Section"] = "settings";
+    var h = Model.Http;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Paramètres</h1>
+            <p class="lede">Réglages du portail modifiables sans redémarrage. Chaque changement est tracé dans l'audit.</p>
+        </div>
+    </div>
+}
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Connexion en HTTP (tests)</h2>
+                @if (!h.ConfigRequiresHttps)
+                {
+                    <span class="pill warn">Toujours autorisée</span>
+                }
+                else if (h.TemporaryAllowanceActive)
+                {
+                    <span class="pill warn">Autorisée temporairement</span>
+                }
+                else
+                {
+                    <span class="pill ok">HTTPS obligatoire</span>
+                }
+            </div>
+            <div class="panel-body">
+                <p class="muted">
+                    En production, le portail n'accepte les connexions qu'en HTTPS, via le reverse proxy, ou en <code>http://localhost</code> sur le serveur.
+                    Pour tester depuis un autre poste du réseau, sans HTTPS, autorisez temporairement le HTTP : l'autorisation expire seule.
+                </p>
+
+                @if (!h.ConfigRequiresHttps)
+                {
+                    <div class="alert warn"><icon name="alert" /><span>La configuration (<code>Security:RequireHttps=false</code>) autorise le HTTP en permanence. Ce réglage ne se change pas d'ici : retirez-le du fichier de configuration, puis recyclez le pool IIS.</span></div>
+                }
+                else if (h.TemporaryAllowanceActive)
+                {
+                    <dl class="facts">
+                        <dt>Autorisé jusqu'au</dt><dd><strong>@Model.Clock.Format(h.AllowedUntil)</strong></dd>
+                        <dt>Par</dt><dd class="mono">@h.AllowedBy</dd>
+                    </dl>
+                    <div class="alert warn"><icon name="lock" /><span>Pendant ce temps, les mots de passe saisis en HTTP circulent en clair sur le réseau local.</span></div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="AllowHttp" class="inline-fields">
+                        <label class="legend" for="hours">Autoriser pendant</label>
+                        <select class="input fit" id="hours" name="hours">
+                            @foreach (var d in IntranetAD.Pages.Admin.SettingsModel.DurationsHours)
+                            {
+                                <option value="@d" selected="@(d == IntranetAD.Pages.Admin.SettingsModel.DefaultHours)">@d heure@(d > 1 ? "s" : "")</option>
+                            }
+                        </select>
+                        <button class="btn" type="submit"><icon name="unlock" small="true" />Autoriser le HTTP</button>
+                    </form>
+                }
+            </div>
+            @if (h.TemporaryAllowanceActive)
+            {
+                <form method="post" asp-page-handler="RevokeHttp" class="panel-foot"
+                      data-confirm="@(Model.CurrentRequestInsecure ? "Vous êtes connecté en HTTP depuis ce poste : vous allez être déconnecté, et il faudra passer par HTTPS (ou http://localhost sur le serveur). Continuer ?" : "Désactiver la connexion en HTTP ?")">
+                    <button class="btn danger-outline" type="submit"><icon name="lock" small="true" />Désactiver maintenant</button>
+                </form>
+            }
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Votre connexion</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>Accès actuel</dt><dd>@Model.CurrentTransport</dd>
+                    <dt>Votre IP</dt><dd class="mono">@HttpContext.Connection.RemoteIpAddress</dd>
+                </dl>
+            </div>
+        </section>
+        <section class="panel">
+            <div class="panel-head"><h2>Pare-feu Windows</h2></div>
+            <div class="panel-body">
+                <p class="small muted">
+                    Le portail ne modifie pas le pare-feu du serveur : son compte IIS n'a volontairement pas ces droits.
+                    Pour ouvrir le port à un poste de test, sur le serveur :
+                </p>
+                <pre class="code-block">New-NetFirewallRule -DisplayName "IntranetAD (test depuis mon PC)" -Direction Inbound `
+    -Protocol TCP -LocalPort 8081 -RemoteAddress &lt;IP du poste&gt; -Action Allow</pre>
+                <p class="small muted">Et pour la retirer : <code>Remove-NetFirewallRule -DisplayName "IntranetAD (test depuis mon PC)"</code></p>
+            </div>
+        </section>
+    </div>
+</div>

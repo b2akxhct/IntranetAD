@@ -1,0 +1,79 @@
+@page
+@model VpnModel
+@{
+    ViewData["Title"] = "Mon VPN";
+    ViewData["Section"] = "myvpn";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Mon espace</div>
+            <h1>Mon VPN</h1>
+            <p class="lede">Vos accès WireGuard au réseau. Installez l'application WireGuard, puis importez le fichier ou scannez le QR code.</p>
+        </div>
+    </div>
+}
+
+@if (!Model.Enabled)
+{
+    <section class="panel"><div class="empty">Le VPN n'est pas disponible sur ce portail.</div></section>
+    return;
+}
+@if (Model.LoadError is not null)
+{
+    <div class="alert err"><icon name="alert" /><span>@Model.LoadError</span></div>
+    return;
+}
+
+@if (Model.Active.Count == 0)
+{
+    <section class="panel">
+        <div class="empty">
+            Aucun accès VPN actif sur votre compte.
+            @if (Model.DisabledCount > 0) { <text>@Model.DisabledCount accès est désactivé par un administrateur.</text> }
+            Contactez un administrateur si vous en avez besoin.
+        </div>
+    </section>
+    return;
+}
+
+<div class="tiles">
+    @foreach (var v in Model.Active)
+    {
+        var p = v.Peer!;
+        <article class="tile">
+            <div class="tile-head">
+                <span class="tile-logo l2"><icon name="vpn" /></span>
+                <div>
+                    <h2>@v.Label</h2>
+                    <span class="desc mono">@p.AllowedIp</span>
+                </div>
+            </div>
+            <dl class="facts small">
+                <dt>État</dt><dd>@await Html.PartialAsync("_VpnState", v)</dd>
+                <dt>Dernier contact</dt><dd>@Ui.Handshake(p.LatestHandshake)</dd>
+                <dt>Trafic</dt><dd>@Ui.Data(p.TotalDataGb)</dd>
+            </dl>
+            @if (Model.QrFor == v.PeerId && Model.QrDataUri is not null)
+            {
+                <img class="qr" src="@Model.QrDataUri" alt="QR code de la configuration WireGuard">
+                <p class="hint">Scannez-le dans l'application WireGuard (« + » puis « Scanner un QR code »). Il contient votre clé privée : ne le partagez pas.</p>
+            }
+            <div class="foot">
+                <a class="btn" asp-page-handler="Download" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId"><icon name="download" small="true" />Télécharger</a>
+                @if (Model.QrFor != v.PeerId)
+                {
+                    <a class="btn secondary" asp-page="/Vpn" asp-route-qrConfig="@v.Configuration" asp-route-qrId="@v.PeerId"><icon name="qr" small="true" />QR code</a>
+                }
+                else
+                {
+                    <a class="btn ghost" asp-page="/Vpn">Masquer</a>
+                }
+            </div>
+        </article>
+    }
+</div>
+@if (Model.DisabledCount > 0)
+{
+    <p class="small muted">@Model.DisabledCount autre(s) accès désactivé(s) par un administrateur.</p>
+}

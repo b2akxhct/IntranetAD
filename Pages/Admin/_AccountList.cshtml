@@ -1,0 +1,41 @@
+@model IntranetAD.Pages.Admin.AccountListModel
+@if (Model.Items.Count > 0)
+{
+    <div class="sub-head">@Model.Title (@Model.Items.Count)</div>
+    <div class="rows">
+        @foreach (var a in Model.Items.Take(Model.Max))
+        {
+            var date = Model.Kind switch
+            {
+                "pwd" => a.PasswordExpires,
+                "account" => a.AccountExpires,
+                "logon" => a.LastLogon,
+                _ => null,
+            };
+            <div class="row-item">
+                <span class="avatar @Ui.AvatarClass(a.Sam)">@Ui.Initials(a.Label)</span>
+                <div class="grow">
+                    <div class="title">
+                        <a asp-page="/Admin/Users/Details" asp-route-sam="@a.Sam">@a.Label</a>
+                        @if (a.Privileged) { <span class="pill plain" title="Compte à privilèges (adminCount=1) : à gérer dans la console AD">protégé</span> }
+                    </div>
+                    <div class="faint small mono">@a.Sam</div>
+                </div>
+                @if (Model.Kind != "none")
+                {
+                    <span class="small muted nowrap" title="@(date is null ? "" : date.Value.ToString("u"))">@Ui.Days(date, Model.Kind == "logon" ? "jamais connecté" : "—")</span>
+                }
+                @if (Model.Unlock && !a.Privileged)
+                {
+                    <form method="post" asp-page="/Admin/Users/Details" asp-page-handler="Unlock" asp-route-sam="@a.Sam">
+                        <button class="btn secondary sm" type="submit"><icon name="unlock" small="true" />Déverrouiller</button>
+                    </form>
+                }
+            </div>
+        }
+    </div>
+    @if (Model.Items.Count > Model.Max)
+    {
+        <div class="list-foot"><span>et @(Model.Items.Count - Model.Max) autre(s)…</span></div>
+    }
+}

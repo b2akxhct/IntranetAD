@@ -1,0 +1,219 @@
+@page
+@model IntranetAD.Pages.Admin.Vpn.PeerModel
+@{
+    ViewData["Title"] = "Peer VPN";
+    ViewData["Section"] = "vpn";
+    var v = Model.View!;
+    var p = v.Peer;
+    var a = v.Assignment;
+    var canManage = Model.AccessError is null;
+}
+@section PageHead {
+    <div class="page-head">
+        <div class="identity">
+            <span class="row-icon"><icon name="vpn" /></span>
+            <div>
+                <div class="crumbs"><a asp-page="Index">VPN</a><icon name="chev" /><span class="mono">@v.Configuration</span></div>
+                <div class="title-row">
+                    <h1>@v.Label</h1>
+                    @await Html.PartialAsync("_VpnState", v)
+                </div>
+                <div class="dn">@v.PeerId</div>
+            </div>
+        </div>
+        @if (canManage && p is not null)
+        {
+            <div class="actions">
+                @if (!p.Restricted)
+                {
+                    <a class="btn" asp-page-handler="Download" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId"><icon name="download" small="true" />Fichier .conf</a>
+                    <a class="btn secondary" asp-page="Peer" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" asp-route-qr="true"><icon name="qr" small="true" />QR code</a>
+                    <form method="post" asp-page-handler="SetEnabled" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId">
+                        <input type="hidden" name="enabled" value="false">
+                        <button class="btn secondary" type="submit"><icon name="lock" small="true" />Désactiver</button>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="SetEnabled" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId">
+                        <input type="hidden" name="enabled" value="true">
+                        <button class="btn" type="submit"><icon name="power" small="true" />Réactiver</button>
+                    </form>
+                }
+            </div>
+        }
+    </div>
+}
+
+@if (!canManage)
+{
+    <div class="alert warn"><icon name="lock" /><span>@Model.AccessError</span></div>
+}
+@if (p is null)
+{
+    <div class="alert warn"><icon name="alert" /><span>Ce peer n'existe plus dans WGDashboard. Vous pouvez supprimer le rattachement.</span></div>
+}
+
+<div class="layout">
+    <div class="col">
+        @if (Model.QrDataUri is not null)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>QR code</h2><span class="muted">À scanner avec l'application WireGuard</span></div>
+                <div class="panel-body">
+                    <img class="qr" src="@Model.QrDataUri" alt="QR code de la configuration WireGuard">
+                    <p class="hint">Il contient la clé privée de l'appareil : ne le partagez pas.</p>
+                </div>
+            </section>
+        }
+
+        @if (p is not null && canManage)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>Réglages</h2>@if (p.Restricted) { <span class="muted">réactivez le peer pour les modifier</span> }</div>
+                <form method="post" asp-page-handler="Update" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" autocomplete="off">
+                    <fieldset class="fieldset-plain" disabled="@p.Restricted">
+                        <div class="panel-body">
+                            <div class="fields">
+                                <div class="field"><label for="name">Nom dans WGDashboard</label><input class="input" id="name" name="name" value="@p.Name" maxlength="64" required></div>
+                                <div class="field"><label for="device">Nom de l'appareil (portail)</label><input class="input" id="device" name="device" value="@(a?.Device ?? "")" maxlength="24" disabled="@(a is null)"></div>
+                                <div class="field"><label for="allowedIp">Adresse du peer</label><input class="input mono" id="allowedIp" name="allowedIp" value="@p.AllowedIp" required><span class="hint">ex. 10.0.0.5/32</span></div>
+                                <div class="field"><label for="dns">DNS</label><input class="input mono" id="dns" name="dns" value="@p.Dns"><span class="hint">IP séparées par des virgules</span></div>
+                                <div class="field span-2"><label for="endpointAllowedIp">Routes dans le tunnel (côté client)</label><input class="input mono" id="endpointAllowedIp" name="endpointAllowedIp" value="@p.EndpointAllowedIp" required><span class="hint">0.0.0.0/0 = tout le trafic ; 192.168.1.0/24 = le réseau local uniquement</span></div>
+                                <div class="field"><label for="mtu">MTU</label><input class="input" id="mtu" name="mtu" type="number" min="0" max="1460" value="@p.Mtu"></div>
+                                <div class="field"><label for="keepalive">Keepalive (s)</label><input class="input" id="keepalive" name="keepalive" type="number" min="0" max="3600" value="@p.Keepalive"></div>
+                                <div class="field span-2"><label for="notes">Notes</label><textarea class="input" id="notes" name="notes" rows="2" maxlength="500">@p.Notes</textarea></div>
+                            </div>
+                            <p class="hint">Clé pré-partagée : @(p.HasPresharedKey ? "oui" : "non"). Après un changement d'adresse ou de routes, l'utilisateur doit re-télécharger son fichier.</p>
+                        </div>
+                        <div class="panel-foot"><button class="btn" type="submit">Enregistrer</button></div>
+                    </fieldset>
+                </form>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head"><h2>Règles planifiées</h2><span class="muted">exécutées par WGDashboard</span></div>
+                @if (p.Jobs.Count == 0)
+                {
+                    <div class="empty">Aucune règle. Exemple : désactiver l'accès d'un invité à une date donnée.</div>
+                }
+                else
+                {
+                    <div class="rows">
+                        @foreach (var j in p.Jobs)
+                        {
+                            <div class="row-item">
+                                <span class="row-icon"><icon name="clock" small="true" /></span>
+                                <div class="grow"><div class="title">@j.Label</div></div>
+                                <form method="post" asp-page-handler="DeleteSchedule" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId">
+                                    <input type="hidden" name="jobId" value="@j.JobId">
+                                    <button class="btn ghost sm" type="submit">Supprimer</button>
+                                </form>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (!p.Restricted)
+                {
+                    <form method="post" asp-page-handler="AddSchedule" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" class="panel-foot">
+                        <select class="input fit" name="action" aria-label="Action">
+                            <option value="restrict">Désactiver</option>
+                            <option value="delete">Supprimer</option>
+                            <option value="reset_total_data_usage">Remettre le trafic à zéro</option>
+                        </select>
+                        <select class="input fit" name="kind" aria-label="Condition" data-toggle-target="#sched-date" data-toggle-when="date" data-toggle-else="#sched-gb">
+                            <option value="date">à la date</option>
+                            <option value="data">au-delà d'un volume</option>
+                        </select>
+                        <input class="input fit" id="sched-date" type="datetime-local" name="date" aria-label="Date (heure du serveur VPN)">
+                        <input class="input fit" id="sched-gb" type="number" name="gb" min="0.1" step="0.1" placeholder="Go" aria-label="Volume en Go" hidden>
+                        <button class="btn secondary sm" type="submit"><icon name="plus" small="true" />Ajouter</button>
+                    </form>
+                }
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        @if (p is not null)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>Activité</h2></div>
+                <div class="panel-body">
+                    <dl class="facts">
+                        <dt>Dernier contact</dt><dd>@Ui.Handshake(p.LatestHandshake)</dd>
+                        <dt>Depuis</dt><dd class="mono">@(string.IsNullOrEmpty(p.Endpoint) || p.Endpoint == "N/A" ? "—" : p.Endpoint)</dd>
+                        <dt>Reçu</dt><dd>@Ui.Data(p.ReceivedGb)</dd>
+                        <dt>Envoyé</dt><dd>@Ui.Data(p.SentGb)</dd>
+                        <dt>Total</dt><dd>@Ui.Data(p.TotalDataGb)</dd>
+                    </dl>
+                </div>
+                @if (canManage && !p.Restricted)
+                {
+                    <form method="post" asp-page-handler="Reset" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" class="panel-foot"
+                          data-confirm="Remettre le compteur de trafic à zéro ?">
+                        <button class="btn ghost sm" type="submit">Remettre le compteur à zéro</button>
+                    </form>
+                }
+            </section>
+        }
+
+        <section class="panel">
+            <div class="panel-head"><h2>Propriétaire</h2></div>
+            <div class="panel-body">
+                @if (a is not null)
+                {
+                    <a class="cell-user" asp-page="/Admin/Users/Details" asp-route-sam="@a.Sam">
+                        <span class="avatar @Ui.AvatarClass(a.Sam)">@Ui.Initials(a.Sam)</span>
+                        <span><span class="name">@a.Sam</span><span class="sam">créé par @a.CreatedBy</span></span>
+                    </a>
+                    @if (a.OwnerMissingSince is not null)
+                    {
+                        <div class="alert warn"><icon name="alert" /><span>Compte introuvable dans l'AD depuis le @a.OwnerMissingSince.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm").</span></div>
+                    }
+                    @if (a.SuspendedByPortal)
+                    {
+                        <p class="hint">Désactivé automatiquement par le portail : il sera réactivé quand le compte redeviendra actif.</p>
+                    }
+                }
+                else
+                {
+                    <p class="muted">Peer orphelin : il n'est rattaché à aucun compte AD, son propriétaire ne le voit pas dans « Mon VPN ».</p>
+                }
+                @if (canManage && p is not null)
+                {
+                    <form method="post" asp-page-handler="Assign" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" class="form-stack">
+                        <div class="field">
+                            <label for="assign-sam">@(a is null ? "Rattacher au compte" : "Transférer au compte")</label>
+                            <input class="input mono" id="assign-sam" name="sam" placeholder="prenom.nom" maxlength="20" required>
+                        </div>
+                        <div class="field">
+                            <label for="assign-device">Nom de l'appareil</label>
+                            <input class="input" id="assign-device" name="device" value="@(a?.Device ?? "")" maxlength="24">
+                        </div>
+                        <button class="btn secondary" type="submit"><icon name="link" small="true" />@(a is null ? "Rattacher" : "Transférer")</button>
+                    </form>
+                }
+            </div>
+            @if (canManage && a is not null)
+            {
+                <form method="post" asp-page-handler="Unassign" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId" class="panel-foot"
+                      data-confirm="Détacher ce peer de @a.Sam ? Il restera actif dans WGDashboard.">
+                    <button class="btn ghost sm" type="submit">Détacher du compte</button>
+                </form>
+            }
+        </section>
+
+        @if (canManage)
+        {
+            <section class="panel danger">
+                <div class="panel-head"><h2>@(p is null ? "Supprimer le rattachement" : "Supprimer le peer")</h2></div>
+                <form method="post" asp-page-handler="Delete" asp-route-config="@v.Configuration" asp-route-id="@v.PeerId"
+                      data-confirm="Supprimer définitivement ce peer ? L'appareil ne pourra plus se connecter.">
+                    <div class="panel-body"><p class="small muted">L'appareil perd immédiatement l'accès. Irréversible.</p></div>
+                    <div class="panel-foot"><button class="btn danger" type="submit"><icon name="trash" small="true" />Supprimer</button></div>
+                </form>
+            </section>
+        }
+    </div>
+</div>

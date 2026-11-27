@@ -1,0 +1,103 @@
+@page
+@model CreateModel
+@{
+    ViewData["Title"] = "Nouveau compte";
+    ViewData["Section"] = "users";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs"><a asp-page="Index" asp-route-q="*">Comptes</a><icon name="chev" />Nouveau</div>
+            <h1>Nouveau compte</h1>
+        </div>
+    </div>
+}
+<div asp-validation-summary="ModelOnly" class="alert err"></div>
+
+<form method="post" class="layout" autocomplete="off">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Identité</h2></div>
+            <div class="panel-body">
+                <div class="fields">
+                    <div class="field">
+                        <label asp-for="Input.GivenName">Prénom</label>
+                        <input class="input" asp-for="Input.GivenName">
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Sn">Nom</label>
+                        <input class="input" asp-for="Input.Sn">
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Sam">Identifiant</label>
+                        <input class="input mono" asp-for="Input.Sam" maxlength="20" required>
+                        <span class="hint">20 caractères max : lettres, chiffres, . _ -</span>
+                        <span class="field-error" asp-validation-for="Input.Sam"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Cn">Nom complet (CN)</label>
+                        <input class="input" asp-for="Input.Cn" placeholder="Prénom Nom (par défaut)">
+                        <span class="field-error" asp-validation-for="Input.Cn"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Upn">UPN</label>
+                        <input class="input mono" asp-for="Input.Upn" placeholder="@(Model.UpnSuffix is null ? "identifiant@domaine" : "identifiant@" + Model.UpnSuffix)">
+                        <span class="field-error" asp-validation-for="Input.Upn"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.Mail">Email</label>
+                        <input class="input" asp-for="Input.Mail" type="email">
+                        <span class="field-error" asp-validation-for="Input.Mail"></span>
+                    </div>
+                    <div class="field span-2">
+                        <label asp-for="Input.Description">Description</label>
+                        <input class="input" asp-for="Input.Description">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head"><h2>Mot de passe initial</h2></div>
+            <div class="panel-body">
+                <div class="fields">
+                    <div class="field">
+                        <label asp-for="Input.Password">Mot de passe</label>
+                        <input class="input" asp-for="Input.Password" autocomplete="new-password" required>
+                        <span class="field-error" asp-validation-for="Input.Password"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Input.ConfirmPassword">Confirmer</label>
+                        <input class="input" asp-for="Input.ConfirmPassword" autocomplete="new-password" required>
+                        <span class="field-error" asp-validation-for="Input.ConfirmPassword"></span>
+                    </div>
+                </div>
+                <label class="check"><input type="checkbox" asp-for="Input.MustChangePassword"> Changement obligatoire à la première connexion</label>
+            </div>
+        </section>
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Options</h2></div>
+            <div class="panel-body">
+                <div class="field">
+                    <label for="containerDn">Emplacement</label>
+                    @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("Input.ContainerDn", Model.Containers, Selected: Model.Input.ContainerDn, Id: "containerDn"))
+                    <span class="field-error" asp-validation-for="Input.ContainerDn"></span>
+                </div>
+                <label class="check"><input type="checkbox" asp-for="Input.Enabled"> Compte actif</label>
+                <div class="field">
+                    <span class="legend">Expiration</span>
+                    <label class="check"><input type="checkbox" asp-for="Input.ExpNever" data-toggle-target="#exp-fields" data-toggle-when="unchecked"> N'expire jamais</label>
+                    <div id="exp-fields" class="inline-fields">
+                        <input class="input" type="date" asp-for="Input.ExpDate" aria-label="Date d'expiration">
+                        <input class="input" type="time" asp-for="Input.ExpTime" aria-label="Heure d'expiration">
+                    </div>
+                    <span class="field-error" asp-validation-for="Input.ExpDate"></span>
+                </div>
+            </div>
+            <div class="panel-foot"><button class="btn block" type="submit"><icon name="plus" small="true" />Créer le compte</button></div>
+        </section>
+    </div>
+</form>
