@@ -1,0 +1,41 @@
+@page
+@model MachinesModel
+@{
+    ViewData["Title"] = "Mes machines";
+    ViewData["Section"] = "mymachines";
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Mon espace</div>
+            <h1>Mes machines</h1>
+            <p class="lede">Les ordinateurs du domaine qui vous sont attribués.</p>
+        </div>
+    </div>
+}
+@if (Model.Machines.Count == 0)
+{
+    <section class="panel"><div class="empty">Aucune machine ne vous est attribuée.</div></section>
+}
+else
+{
+    <div class="tiles">
+        @foreach (var c in Model.Machines)
+        {
+            <article class="tile">
+                <div class="tile-head">
+                    <span class="tile-logo @Ui.LogoClass(c.Name)"><icon name="pc" /></span>
+                    <div>
+                        <h2>@c.Name</h2>
+                        <span class="desc">@c.OsLabel</span>
+                    </div>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(c.Description)) { <p class="desc">@c.Description</p> }
+                <div class="foot">
+                    <span class="small muted">Dernière connexion au domaine : @Ui.Days(c.LastLogon)</span>
+                    @if (c.Disabled) { <span class="pill err plain">Désactivée</span> }
+                </div>
+            </article>
+        }
+    </div>
+}

@@ -76,6 +76,35 @@
     </div>
 
     <div class="col">
+        <section class="panel" id="wapt">
+            <div class="panel-head">
+                <h2>WAPT</h2>
+                @if (Model.Wapt.Configured) { <span class="pill ok">Configuré</span> } else { <span class="pill">Désactivé</span> }
+            </div>
+            <form method="post" asp-page-handler="WaptSave" autocomplete="off">
+                <div class="panel-body">
+                    <p class="muted">Consultation des postes WAPT depuis l'onglet <em>WAPT</em>. Rien de secret ici : chaque administrateur se connecte avec son propre compte WAPT, qui n'est jamais enregistré.</p>
+                    <div class="field">
+                        <label for="waptUrl">Adresse du serveur WAPT</label>
+                        <input class="input mono" id="waptUrl" name="waptUrl" value="@Model.Wapt.Url" placeholder="https://wapt.exemple.local (vide = désactivé)" maxlength="255">
+                    </div>
+                    <div class="field">
+                        <label for="waptThumbprint">Empreinte SHA-256 du certificat</label>
+                        <input class="input mono" id="waptThumbprint" name="waptThumbprint" value="@Model.Wapt.Thumbprint" placeholder="vide si le certificat est reconnu par Windows" maxlength="200">
+                        <span class="hint">Certificat auto-signé (cas par défaut de WAPT) : relevez l'empreinte <strong>sur le serveur WAPT</strong> lui-même :</span>
+                    </div>
+                    <pre class="code-block">openssl s_client -connect 127.0.0.1:443 -servername &lt;nom du serveur&gt; &lt;/dev/null 2&gt;/dev/null | openssl x509 -noout -fingerprint -sha256</pre>
+                </div>
+                <div class="panel-foot"><button class="btn" type="submit">Enregistrer</button></div>
+            </form>
+            @if (Model.Wapt.Configured)
+            {
+                <form method="post" asp-page-handler="WaptTest" class="panel-foot">
+                    <button class="btn secondary" type="submit"><icon name="pulse" small="true" />Tester</button>
+                    <span class="hint">Vérifie que le serveur répond et que son certificat est accepté (sans identifiants).</span>
+                </form>
+            }
+        </section>
         <section class="panel">
             <div class="panel-head"><h2>Votre connexion</h2></div>
             <div class="panel-body">

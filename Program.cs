@@ -15,6 +15,7 @@ using IntranetAD.Services.Proxmox;
 using IntranetAD.Services.Pterodactyl;
 using IntranetAD.Services.Tools;
 using IntranetAD.Services.Vpn;
+using IntranetAD.Services.Wapt;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -47,6 +48,9 @@ builder.Services.AddOptions<LdapOptions>()
     .Validate(o => LdapSyntax.IsSameOrUnder(o.ManagedBaseDn, o.RootDn), "Ldap:ManagedBaseDn doit être sous Ldap:RootDn.")
     .Validate(o => LdapSyntax.IsSameOrUnder(o.EffectiveUserSearchBase, o.RootDn), "Ldap:UserSearchBaseDn doit être sous Ldap:RootDn.")
     .Validate(o => LdapSyntax.IsSameOrUnder(o.EffectiveGroupBase, o.RootDn), "Ldap:GroupBaseDn doit être sous Ldap:RootDn.")
+    .Validate(o => LdapSyntax.IsSameOrUnder(o.EffectiveComputerBase, o.RootDn), "Ldap:ComputerSearchBaseDn doit être sous Ldap:RootDn.")
+    .Validate(o => o.ComputerContainers.All(c => LdapSyntax.LooksLikeDn(c) && LdapSyntax.IsSameOrUnder(c, o.RootDn)),
+        "Ldap:ComputerContainers : DN complets, sous Ldap:RootDn (ex. CN=Computers,DC=exemple,DC=local).")
     .ValidateOnStart();
 
 builder.Services.AddOptions<AccessOptions>()
@@ -163,6 +167,7 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(Policies.UserAdmin, p => p.RequireRole(Roles.Admin, Roles.UserAdmin));
     o.AddPolicy(Policies.DomainAdmin, p => p.RequireRole(Roles.Admin, Roles.DomainAdmin));
     o.AddPolicy(Policies.VpnAdmin, p => p.RequireRole(Roles.Admin, Roles.UserAdmin, Roles.VpnAdmin));
+    o.AddPolicy(Policies.MachineAdmin, p => p.RequireRole(Roles.Admin, Roles.UserAdmin, Roles.DomainAdmin));
     o.AddPolicy(Policies.AnyAdmin, p => p.RequireRole(Roles.Admin, Roles.UserAdmin, Roles.DomainAdmin, Roles.VpnAdmin));
 });
 
@@ -192,6 +197,8 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizePage("/Admin/Settings", Policies.PortalAdmin);
     o.Conventions.AuthorizeFolder("/Admin/Vpn", Policies.VpnAdmin);
     o.Conventions.AuthorizePage("/Admin/Index", Policies.AnyAdmin);
+    o.Conventions.AuthorizeFolder("/Admin/Machines", Policies.MachineAdmin);
+    o.Conventions.AuthorizeFolder("/Admin/Wapt", Policies.PortalAdmin);
     o.Conventions.AuthorizePage("/Admin/Audit", Policies.PortalAdmin);
     o.Conventions.AuthorizePage("/Admin/Proxmox", Policies.PortalAdmin);
     o.Conventions.AllowAnonymousToFolder("/Account");
@@ -225,6 +232,10 @@ builder.Services.AddHostedService<ProxmoxSyncService>();
 builder.Services.AddSingleton<ServiceStatusStore>();
 builder.Services.AddHostedService<ServiceMonitorService>();
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddSingleton<MyMachines>();
+builder.Services.AddSingleton<WaptSettings>();
+builder.Services.AddSingleton<WaptSessionStore>();
+builder.Services.AddTransient<WaptClient>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.AddScoped<VpnAccess>();
 builder.Services.AddScoped<CookieRevalidator>();

@@ -453,6 +453,123 @@ public sealed class DirectoryService(LdapConnectionFactory factory, IOptions<Lda
     }
 
     // =====================================================================
+    // Ordinateurs
+    // =====================================================================
+
+    private const string ComputerFilter = "(objectCategory=computer)";
+    private const int UacServerTrust = 0x2000;   // contrôleur de domaine
+    private const int UacPartialSecrets = 0x4000000; // contrôleur de domaine en lecture seule (RODC)
+
+    private static readonly string[] ComputerAttributes =
+    [
+        "cn", "sAMAccountName", "dNSHostName", "operatingSystem", "operatingSystemVersion", "description",
+        "managedBy", "lastLogonTimestamp", "userAccountControl", "whenCreated", "primaryGroupID", "isCriticalSystemObject",
+    ];
+
+    public PagedResult<AdComputer> SearchComputers(string? query, string? containerDn, ComputerStateFilter state,
+        int inactiveDays, int page, int pageSize)
+    {
+        var sb = new StringBuilder("(&").Append(ComputerFilter);
+        if (LdapSyntax.ContainsPattern(query) is { } v)
+            sb.Append($"(|(cn={v})(dNSHostName={v})(description={v})(operatingSystem={v}))");
+        sb.Append(state switch
+        {
+            ComputerStateFilter.Assigned => "(managedBy=*)",
+            ComputerStateFilter.Unassigned => "(!(managedBy=*))",
+            ComputerStateFilter.Disabled => "(userAccountControl:1.2.840.113556.1.4.803:=2)",
+            ComputerStateFilter.Inactive =>
+                $"(!(userAccountControl:1.2.840.113556.1.4.803:=2))(|(!(lastLogonTimestamp=*))(lastLogonTimestamp<={DateTimeOffset.UtcNow.AddDays(-inactiveDays).ToFileTime()}))",
+            _ => "",
+        });
+        sb.Append(')');
+
+        var searchBase = !string.IsNullOrWhiteSpace(containerDn) && LdapSyntax.IsSameOrUnder(containerDn, _o.RootDn)
+            ? containerDn
+            : _o.EffectiveComputerBase;
+        var entries = Execute(c => Search(c, searchBase, sb.ToString(), SearchScope.Subtree, ComputerAttributes, _o.MaxResults));
+        var list = entries.Select(MapComputer).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return PagedResult.Create(list, page, pageSize, truncated: entries.Count >= _o.MaxResults);
+    }
+
+    /// <summary>Conteneurs (OU, CN=Computers…) qui contiennent au moins un ordinateur : liste du filtre.</summary>
+    public IReadOnlyList<string> ListComputerContainers()
+    {
+        var entries = Execute(c => Search(c, _o.EffectiveComputerBase, ComputerFilter, SearchScope.Subtree, ["cn"], _o.MaxResults));
+        return entries.Select(e => LdapSyntax.Parent(e.DistinguishedName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(LdapSyntax.TreeSortKey, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>Ordinateur par son nom (sAMAccountName = NOM$).</summary>
+    public AdComputer? FindComputer(string? name)
+    {
+        var n = (name ?? "").Trim().TrimEnd('$');
+        if (!InputRules.IsValidComputerName(n)) return null;
+        return Execute(c =>
+        {
+            var found = Search(c, _o.RootDn, $"(&{ComputerFilter}(sAMAccountName={LdapSyntax.EscapeFilter(n + "$")}))",
+                SearchScope.Subtree, ComputerAttributes, 2);
+            return found.Count == 1 ? MapComputer(found[0]) : null;
+        });
+    }
+
+    /// <summary>Ordinateurs dont le compte est le gestionnaire (attribut « Géré par »).</summary>
+    public IReadOnlyList<AdComputer> GetComputersManagedBy(string userDn)
+    {
+        if (string.IsNullOrWhiteSpace(userDn)) return [];
+        var entries = Execute(c => Search(c, _o.RootDn, $"(&{ComputerFilter}(managedBy={LdapSyntax.EscapeFilter(userDn)}))",
+            SearchScope.Subtree, ComputerAttributes, 200));
+        return entries.Select(MapComputer).OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>« Géré par » : DN d'un compte, ou null pour retirer l'attribution.</summary>
+    public void SetComputerManager(string computerDn, string? userDn) =>
+        Execute(c => c.SendRequest(new ModifyRequest(computerDn,
+            string.IsNullOrWhiteSpace(userDn) ? Replace("managedBy") : Replace("managedBy", userDn))));
+
+    /// <summary>Identifiant et nom affiché des comptes désignés par ces DN (comptes introuvables omis).</summary>
+    public IReadOnlyDictionary<string, AdUserRef> GetUserRefs(IEnumerable<string?> dns)
+    {
+        var map = new Dictionary<string, AdUserRef>(StringComparer.OrdinalIgnoreCase);
+        var list = dns.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var chunk in list.Chunk(40))
+        {
+            var filter = "(&" + UserFilter + "(|" + string.Concat(chunk.Select(d => $"(distinguishedName={LdapSyntax.EscapeFilter(d)})")) + "))";
+            var entries = Execute(c => Search(c, _o.RootDn, filter, SearchScope.Subtree,
+                ["sAMAccountName", "displayName", "givenName", "sn"], chunk.Length));
+            foreach (var e in entries)
+            {
+                var sam = Str(e, "sAMAccountName") ?? "";
+                var label = Str(e, "displayName") is { Length: > 0 } dn ? dn
+                    : $"{Str(e, "givenName")} {Str(e, "sn")}".Trim() is { Length: > 0 } full ? full : sam;
+                map[e.DistinguishedName] = new AdUserRef(e.DistinguishedName, sam, label);
+            }
+        }
+        return map;
+    }
+
+    private static AdComputer MapComputer(SearchResultEntry e)
+    {
+        var uac = ParseInt(Str(e, "userAccountControl")) ?? 0;
+        var pg = ParseInt(Str(e, "primaryGroupID")) ?? 0;
+        var sam = Str(e, "sAMAccountName") ?? "";
+        return new AdComputer(
+            e.DistinguishedName,
+            Str(e, "cn") ?? sam.TrimEnd('$'),
+            Str(e, "dNSHostName"),
+            Str(e, "operatingSystem"),
+            Str(e, "operatingSystemVersion"),
+            Str(e, "description"),
+            Str(e, "managedBy"),
+            (uac & UacAccountDisable) != 0,
+            (uac & UacServerTrust) != 0 || (uac & UacPartialSecrets) != 0 || pg is 516 or 521,
+            string.Equals(Str(e, "isCriticalSystemObject"), "TRUE", StringComparison.OrdinalIgnoreCase),
+            FromFileTime(Str(e, "lastLogonTimestamp")),
+            FromGeneralizedTime(Str(e, "whenCreated")));
+    }
+
+    // =====================================================================
     // OU / conteneurs
     // =====================================================================
 

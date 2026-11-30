@@ -93,6 +93,44 @@ public sealed class AdminGuard(DirectoryService directory, IOptions<LdapOptions>
         return group;
     }
 
+    // ------------------------------------------------------------------ Ordinateurs
+
+    /// <summary>Pourquoi un ordinateur n'est pas modifiable depuis le portail (null = modifiable).</summary>
+    public string? ComputerReadOnlyReason(AdComputer c)
+    {
+        if (c.IsDomainController) return "Contrôleur de domaine : jamais modifiable depuis le portail.";
+        if (c.IsCritical) return "Objet système de l'AD (isCriticalSystemObject) : non modifiable depuis le portail.";
+        if (!IsComputerScope(c.Dn))
+            return $"Hors du périmètre géré ({L.ManagedBaseDn}{(L.ComputerContainers.Count > 0 ? ", " + string.Join(", ", L.ComputerContainers) : "")}).";
+        return null;
+    }
+
+    public AdComputer RequireManageableComputer(string? name)
+    {
+        var c = directory.FindComputer(name) ?? throw Deny("Ordinateur introuvable.");
+        if (ComputerReadOnlyReason(c) is { } reason) throw Deny(reason);
+        return c;
+    }
+
+    /// <summary>Destination d'un ordinateur : l'OU gérée (et ses sous-conteneurs) ou un conteneur d'ordinateurs déclaré.</summary>
+    public string RequireComputerDestination(string? dn)
+    {
+        if (string.IsNullOrWhiteSpace(dn) || !IsComputerScope(dn))
+            throw Deny("Emplacement cible invalide ou hors du périmètre géré.");
+        return directory.GetContainerDn(dn) ?? throw Deny("Emplacement cible introuvable.");
+    }
+
+    /// <summary>Compte à qui attribuer un ordinateur : existant et actif.</summary>
+    public AdUser RequireComputerOwner(string? sam)
+    {
+        var u = directory.FindUserBySam(sam?.Trim()) ?? throw Deny("Compte introuvable.");
+        if (u.Disabled) throw Deny("Ce compte est désactivé : attribution refusée.");
+        return u;
+    }
+
+    private bool IsComputerScope(string dn) =>
+        LdapSyntax.IsSameOrUnder(dn, L.ManagedBaseDn) || L.ComputerContainers.Any(c => LdapSyntax.IsSameOrUnder(dn, c));
+
     private bool IsRoleGroup(string dn) => access.Value.AllRoleGroups.Any(g => LdapSyntax.SameDn(g, dn));
 
     private static DirectoryOperationFailedException Deny(string message) => new(message);

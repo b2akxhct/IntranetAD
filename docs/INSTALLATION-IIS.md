@@ -54,7 +54,7 @@ New-ADUser -Name "svc-intranet" -SamAccountName "svc-intranet" -Path "OU=Comptes
 ### 2.2 OU gérée et groupe d'administration
 
 - **OU gérée** (ex. `OU=Intranet,DC=exemple,DC=local`) : le portail n'administre que ce qu'elle contient (comptes, groupes, sous-OU). Les comptes situés ailleurs peuvent se connecter, mais pas être modifiés.
-- **Groupe d'administration** (ex. `Intranet-Admins`) : ses membres, y compris imbriqués, ont tous les droits sur le portail. D'autres rôles plus restreints existent (section 7.7).
+- **Groupe d'administration** (ex. `Intranet-Admins`) : ses membres, y compris imbriqués, ont tous les droits sur le portail. D'autres rôles plus restreints existent (section 7.9).
 
 Le script propose de **créer les deux** s'ils n'existent pas, et d'ajouter votre compte au groupe.
 
@@ -77,6 +77,17 @@ Pour gérer les membres d'un groupe situé **hors** de l'OU (ex. un groupe d'acc
 ```powershell
 dsacls "CN=Mon-Groupe,CN=Users,DC=exemple,DC=local" /G "${sa}:RPWP;member"
 ```
+
+**Ordinateurs** (page *Machines*) : droits **ciblés** sur l'OU gérée et sur chaque conteneur d'ordinateurs déclaré (ex. `CN=Computers`) :
+
+```powershell
+foreach ($cible in "OU=Intranet,DC=exemple,DC=local", "CN=Computers,DC=exemple,DC=local") {
+    dsacls $cible /I:T /G "${sa}:CCDC;computer"          # créer / supprimer : nécessaire au déplacement
+    dsacls $cible /I:S /G "${sa}:RPWP;managedBy;computer" # attribut « Géré par » uniquement
+}
+```
+
+> Ne donnez **pas** « toutes les propriétés » (`RPWP;;computer`) sur les ordinateurs : pouvoir écrire n'importe quel attribut d'un ordinateur (ex. la délégation Kerberos) permet d'en prendre le contrôle.
 
 ### 2.4 LDAPS et certificat
 
@@ -142,6 +153,7 @@ Les valeurs entre crochets sont proposées par défaut ; **Entrée** les accepte
 | OU gérée | Créée si elle n'existe pas (après confirmation) |
 | Groupe d'administration | Créé si besoin, avec ajout d'un compte |
 | Délégation | Proposée à la première installation |
+| Conteneurs d'ordinateurs gérables | En plus de l'OU gérée ; `CN=Computers` proposé. Droits ciblés sur les ordinateurs proposés ensuite |
 | Nom du portail, fuseau horaire | |
 | IP du ou des reverse proxies | Seules autorisées par le pare-feu ; vide = accès depuis le serveur seulement |
 | hCaptcha | Facultatif |
@@ -302,6 +314,11 @@ location / {
 | *Administration → Tableau de bord* | Indicateurs des comptes, état des services ; un compte verrouillé s'y déverrouille |
 | *Administration → Journal* : filtrer, exporter | Les actions des tests ci-dessus ; le CSV s'ouvre dans Excel |
 | « Mes outils » | Pastille « En ligne » / « Hors ligne » sur les outils surveillés (au bout d'une minute) |
+| *Machines* : attribuer un ordinateur à un compte | « Géré par » rempli dans la console AD ; « Mes machines » apparaît pour ce compte (sous 5 min) |
+| *Machines* : déplacer un ordinateur de `CN=Computers` vers l'OU gérée | Déplacé ; les GPO de l'OU s'appliquent au prochain démarrage |
+| *Machines* : fiche d'un contrôleur de domaine | Lecture seule |
+| WAPT (si configuré) : *Tester* dans Paramètres, puis connexion dans l'onglet *WAPT* | Postes listés ; détail d'un poste avec ses paquets ; état WAPT sur la fiche *Machines* |
+| WAPT : se déconnecter du portail, puis revenir | Il faut se reconnecter à WAPT |
 | Proxmox (si activé) : *Simuler* puis *Synchroniser* | Journal de la tâche affiché ; comptes du royaume avec leur état AD |
 | Proxmox : désactiver dans le portail un compte présent dans Proxmox | Message « Compte Proxmox désactivé » ; réactivé avec le compte AD |
 | Log | Une ligne `AUDIT` par action, aucun mot de passe |
@@ -368,7 +385,46 @@ Réglages (dans `appsettings.Local.json`, valeurs par défaut dans `appsettings.
 | `Proxmox:RealmSyncScope` | `both` | `users`, `groups` ou `both` |
 | `Proxmox:RealmSyncRemoveVanished` | vide | Vide = réglage du royaume. `entry` supprime de Proxmox les comptes disparus de l'AD, `acl;properties;entry` aussi leurs droits et propriétés |
 
-### 7.4 Tableau de bord, journal et état des services
+### 7.4 Machines
+
+- **Page *Administration → Machines*** (admins du portail, des comptes et du domaine) :
+  - les ordinateurs du domaine, avec leur emplacement (OU), leur système, leur dernière connexion et le compte à qui ils sont attribués ;
+  - des filtres par emplacement et par état (attribuées, non attribuées, inactives, désactivées).
+- **Attribution** : elle écrit l'attribut standard **« Géré par »** (`managedBy`) de l'ordinateur, visible dans la console AD. Un seul compte par machine. Quand un compte est supprimé, l'AD retire de lui-même l'attribution.
+- **« Mes machines »** : la page apparaît pour un utilisateur qui a au moins une machine attribuée. Elle figure aussi sur la fiche de son compte.
+- **Déplacement** : entre l'OU gérée et les conteneurs déclarés (`Ldap:ComputerContainers`, ex. `CN=Computers`). Les GPO de la destination s'appliquent au prochain démarrage de la machine : par exemple, l'installation d'un agent de déploiement liée à une OU.
+- **Jamais modifiables** : les contrôleurs de domaine, les objets système, et les ordinateurs hors du périmètre (affichés en lecture seule).
+- Droits nécessaires : section 2.3, partie « Ordinateurs ».
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `Ldap:ComputerSearchBaseDn` | racine du domaine | Où chercher les ordinateurs affichés |
+| `Ldap:ComputerContainers` | aucun | Conteneurs gérables en plus de l'OU gérée |
+
+### 7.5 WAPT (facultatif, lecture seule)
+
+Consultation des postes gérés par un serveur **WAPT 2.7** : état des paquets (OK, en erreur, à mettre à jour), dernier contact, utilisateurs, OU vue par WAPT, paquets installés de chaque poste. L'état WAPT apparaît aussi sur la fiche *Machines*. **Aucun déploiement** depuis le portail : ils se font dans la console WAPT.
+
+1. *Administration → Paramètres → WAPT* :
+   - l'adresse du serveur (`https://wapt.exemple.local`) ;
+   - l'empreinte SHA-256 de son certificat, auto-signé par défaut sur WAPT. Relevez-la **sur le serveur WAPT lui-même** :
+     ```bash
+     openssl s_client -connect 127.0.0.1:443 -servername <nom du serveur> </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+     ```
+   - puis **Tester**.
+2. *Administration → WAPT* (admins du portail) : chaque admin se connecte avec **son compte WAPT**.
+   - Le mot de passe sert uniquement à ouvrir la session : il n'est **jamais enregistré**.
+   - Le portail génère une clé en mémoire et fait signer un certificat client temporaire par WAPT, exigé par son API depuis la version 2.5.
+   - La session dure 30 minutes, prolongées à chaque consultation, ou **4 heures** avec la case prévue.
+   - Elle est effacée à la déconnexion de WAPT ou du portail, et au redémarrage du site.
+3. **Préférez un compte WAPT limité à la consultation** (droit `view`) au compte `admin`, qui peut déployer sur toutes les machines.
+
+À savoir :
+- Sous Windows, la clé temporaire passe par le magasin de clés de Windows le temps de la session : c'est une limitation de SChannel pour les certificats clients. Elle est supprimée à la fin de la session.
+- Chaque connexion à WAPT, réussie ou non, est tracée dans le journal, avec le mode 30 min ou 4 h. Jamais le mot de passe.
+- Après 10 échecs de connexion, le portail bloque de nouvelles tentatives pendant 20 minutes (mêmes réglages que la connexion au portail).
+
+### 7.6 Tableau de bord, journal et état des services
 
 - **Tableau de bord** (*Administration → Tableau de bord*, tous les rôles d'administration ; chacun voit ses sections) :
   - comptes verrouillés, mots de passe expirés ou qui expirent, changement imposé, comptes expirés ou qui expirent, comptes inactifs ;
@@ -386,23 +442,23 @@ Réglages (dans `appsettings.Local.json`, valeurs par défaut dans `appsettings.
 | `Dashboard:InactiveDays` | `90` (dernière connexion connue à environ 14 jours près : attribut `lastLogonTimestamp`) |
 | `Monitoring:IntervalSeconds` / `TimeoutSeconds` | `60` / `5` |
 
-### 7.5 Pterodactyl (facultatif)
+### 7.7 Pterodactyl (facultatif)
 
 Synchronisation des comptes du panel avec l'AD : un utilisateur crée ou met à jour son compte depuis « Mes outils ».
 - Clé : panel → *Admin* → *Application API* → droit *Users : Read & Write*.
 - Désactivé tant que `Pterodactyl:BaseUrl` est vide : répondez **non** à la question du script.
 
-### 7.6 Paramètres modifiables à chaud
+### 7.8 Paramètres modifiables à chaud
 
 *Administration → Paramètres* (admins du portail) : autorisation temporaire de la connexion en HTTP pour les tests. Chaque changement est tracé dans l'audit.
 
-### 7.7 Rôles
+### 7.9 Rôles
 
 | Réglage | Droits |
 |---|---|
-| `Access:AdminGroups` | Tout, dont catalogue d'outils, paramètres, journal et Proxmox |
-| `Access:UserAdminGroups` | Comptes (et VPN) |
-| `Access:DomainAdminGroups` | Groupes et OU |
+| `Access:AdminGroups` | Tout, dont catalogue d'outils, paramètres, journal, Proxmox et WAPT |
+| `Access:UserAdminGroups` | Comptes, machines (et VPN) |
+| `Access:DomainAdminGroups` | Groupes, OU et machines |
 | `Access:VpnAdminGroups` | VPN |
 
 À ajouter dans `appsettings.Local.json` sous forme de DN complets, puis recycler le pool.
@@ -481,6 +537,8 @@ Ne supprimez jamais `App_Data\keys` : ce sont les clés de chiffrement des cooki
 | L'audit montre l'IP du proxy | `X-Forwarded-For` absent, ou IP du proxy absente de `KnownProxies` | Section 5 ; relancer le script avec la bonne IP |
 | Pas de menus d'administration | Compte absent du groupe d'administration, ou pas de reconnexion depuis l'ajout | Vérifier le groupe, se déconnecter et se reconnecter |
 | « WGDashboard est injoignable » / « Clé API refusée » | Pare-feu, adresse, ou clé supprimée | Tester l'API depuis le serveur, recréer la clé, relancer le script |
+| WAPT : « Connexion TLS à WAPT refusée » | Empreinte absente ou fausse | Relever l'empreinte sur le serveur WAPT (section 7.5) |
+| WAPT : « Ce compte WAPT n'a pas le droit de consultation » | Compte sans ACL `view` ni `admin` | Donner le droit `view` au compte dans WAPT |
 | « Proxmox est injoignable » | Port 8006 fermé, ou certificat renouvelé (empreinte épinglée) | Relancer le script avec la nouvelle empreinte (section 7.3) |
 | Script : « Impossible d'établir une relation de confiance pour le canal sécurisé » | Empreinte vide ou fausse pour un certificat non reconnu par Windows | Saisir l'empreinte relevée sur Proxmox (section 7.3) |
 | « Droit refusé par Proxmox : Permission check failed… » | Privilège manquant au rôle ou au jeton | Section 7.3 ; le message cite le chemin et le privilège |

@@ -700,6 +700,44 @@ else {
         }
     }
 
+    # --- Machines (ordinateurs du domaine) ---
+    Write-Host ''
+    Write-Info 'Machines : le portail affiche les ordinateurs du domaine, permet de les attribuer à un compte (« Géré par »)'
+    Write-Info 'et de les déplacer, entre l''OU gérée et les conteneurs indiqués ici (ex. CN=Computers, où arrivent les PC joints au domaine).'
+    $currentContainers = @(Get-Current 'Ldap.ComputerContainers') | Where-Object { $_ }
+    $defaultComputers = "CN=Computers,$rootDn"
+    $defaultContainersText = if ($currentContainers.Count -gt 0) { $currentContainers -join '; ' } elseif (Test-AdObject $defaultComputers) { $defaultComputers } else { '-' }
+    $containersText = Read-Value 'Conteneurs d''ordinateurs gérables en plus de l''OU gérée (séparés par « ; », « - » = aucun)' $defaultContainersText -Validate {
+        param($v)
+        if ($v.Trim() -eq '-') { return }
+        foreach ($d in ($v -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $problem = Test-Dn $d
+            if ($problem) { return "$d : $problem" }
+            if ($d -notmatch [regex]::Escape($rootDn) + '$') { return "$d n'est pas dans $rootDn." }
+            if (-not (Test-AdObject $d)) { return "Conteneur introuvable : $d" }
+        }
+    }
+    $computerContainers = @(if ($containersText.Trim() -ne '-') { $containersText -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+
+    if (Get-Command dsacls.exe -ErrorAction SilentlyContinue) {
+        Write-Info 'Droits ciblés pour les ordinateurs : créer/supprimer (déplacement) et écrire « Géré par » uniquement.'
+        Write-Info '(Volontairement pas « toutes les propriétés » : écrire n''importe quel attribut d''un ordinateur permet d''en prendre le contrôle.)'
+        if (Read-YesNo 'Appliquer ces droits sur les ordinateurs ? (à faire une fois)' (-not $isUpdate)) {
+            $sa = "$netbios\$sam"
+            $okCount = 0; $total = 0
+            foreach ($target in @($managedDn) + $computerContainers) {
+                foreach ($dsArgs in @(
+                        @('/I:T', '/G', "${sa}:CCDC;computer"),
+                        @('/I:S', '/G', "${sa}:RPWP;managedBy;computer"))) {
+                    $total++
+                    & dsacls.exe $target @dsArgs | Out-Null
+                    if ($LASTEXITCODE -eq 0) { $okCount++ } else { Write-Warn2 "dsacls a échoué sur $target ($($dsArgs -join ' '))." }
+                }
+            }
+            if ($okCount -eq $total) { Write-Ok 'Droits sur les ordinateurs appliqués.' }
+        }
+    }
+
     # ---------------------------------------------------------------------------------------------
     Write-Title '3/6  Accès, sécurité et options'
 
@@ -904,6 +942,7 @@ if (-not $Update) {
         BindDn = $bindDn; BindPassword = $bindPassword
         RootDn = $rootDn; UserSearchBaseDn = $rootDn; GroupBaseDn = $rootDn; ManagedBaseDn = $managedDn
         DefaultUpnSuffix = $dnsDomain
+        ComputerContainers = @($computerContainers)
     }
     Set-Section 'Access' @{ AdminGroups = @($adminGroupDn) }
     Set-Section 'Security' @{ KnownProxies = @($proxies) }

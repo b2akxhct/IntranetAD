@@ -1,0 +1,78 @@
+@page
+@model IntranetAD.Pages.Admin.Wapt.HostModel
+@{
+    var h = Model.Host;
+    ViewData["Title"] = h?.Name ?? "Poste WAPT";
+    ViewData["Section"] = "wapt";
+}
+@section PageHead {
+    <div class="page-head">
+        <div class="identity">
+            <span class="row-icon"><icon name="pc" /></span>
+            <div>
+                <div class="crumbs"><a asp-page="Index">WAPT</a><icon name="chev" /><span>@h?.Name</span></div>
+                <div class="title-row">
+                    <h1>@h?.Name</h1>
+                    @if (h is not null) { <span class="pill @h.PillClass">@(string.IsNullOrEmpty(h.Status) ? "—" : h.Status)</span> }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@if (Model.Error is not null)
+{
+    <div class="alert err"><icon name="alert" /><span>@Model.Error</span></div>
+}
+@if (h is null) { return; }
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Paquets installés</h2><span class="muted">@Model.Packages.Count</span></div>
+            @if (Model.Packages.Count == 0)
+            {
+                <div class="empty">Aucun paquet remonté par ce poste.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Paquet</th><th class="hide-sm">Version</th><th class="hide-sm">Installé le</th><th>État</th></tr></thead>
+                        <tbody>
+                        @foreach (var p in Model.Packages)
+                        {
+                            <tr>
+                                <td><span class="mono small">@p.Package</span>@if (!string.IsNullOrEmpty(p.Name) && p.Name != p.Package) { <div class="faint small">@p.Name</div> }</td>
+                                <td class="small mono hide-sm">@(p.Version ?? "—")</td>
+                                <td class="small muted hide-sm">@(p.InstallDate ?? "—")</td>
+                                <td><span class="pill @p.PillClass">@(string.IsNullOrEmpty(p.Status) ? "—" : p.Status)</span></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Informations</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>FQDN</dt><dd class="mono">@(h.Fqdn ?? "—")</dd>
+                    <dt>Système</dt><dd>@(h.Os ?? "—")</dd>
+                    <dt>OU (vue par WAPT)</dt><dd>@(h.AdOu ?? "—")</dd>
+                    <dt>Utilisateurs</dt><dd class="mono">@(h.ConnectedUsers.Count > 0 ? string.Join(", ", h.ConnectedUsers) : "—")</dd>
+                    <dt>Dernier utilisateur</dt><dd class="mono">@(h.LastUser ?? "—")</dd>
+                    <dt>Dernier contact</dt><dd>@Model.Clock.Format(h.LastSeen, "jamais")</dd>
+                    <dt>Joignable</dt><dd>@(h.Reachable ?? "—")</dd>
+                    <dt>Agent WAPT</dt><dd class="mono">@(h.WaptVersion ?? "—")</dd>
+                </dl>
+            </div>
+            @if (Model.Computer is not null)
+            {
+                <div class="panel-foot"><a class="btn secondary sm" asp-page="/Admin/Machines/Details" asp-route-name="@Model.Computer.Name"><icon name="pc" small="true" />Fiche de la machine dans l'AD</a></div>
+            }
+        </section>
+    </div>
+</div>

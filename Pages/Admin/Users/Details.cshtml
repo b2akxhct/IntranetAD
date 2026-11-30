@@ -66,6 +66,32 @@
             </dl>
         </div>
     </section>
+
+        <section class="panel" id="machines">
+            <div class="panel-head">
+                <h2>Machines</h2>
+                <a class="btn ghost sm" asp-page="/Admin/Machines/Index" asp-route-state="Unassigned"><icon name="plus" small="true" />Attribuer</a>
+            </div>
+            @if (Model.Machines.Count == 0)
+            {
+                <div class="empty">Aucune machine attribuée.</div>
+            }
+            else
+            {
+                <div class="rows">
+                    @foreach (var m in Model.Machines)
+                    {
+                        <div class="row-item">
+                            <span class="row-icon"><icon name="pc" small="true" /></span>
+                            <div class="grow">
+                                <div class="title"><a asp-page="/Admin/Machines/Details" asp-route-name="@m.Name">@m.Name</a></div>
+                                <div class="faint small">@m.OsLabel · @Ui.Days(m.LastLogon)</div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
     return;
 }
 

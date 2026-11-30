@@ -6,12 +6,13 @@ Portail intranet en libre-service pour Active Directory, en **une seule applicat
 
 | Pour qui | Ce qu'on peut faire |
 |---|---|
-| Tout utilisateur | Se connecter avec son compte AD, modifier son profil (prénom, nom, email, téléphone, site, adresse), changer son mot de passe (y compris quand l'AD l'impose), voir ses groupes, accéder à ses outils (avec leur **état en ligne / hors ligne**), synchroniser son compte Pterodactyl, **télécharger ses profils VPN** (fichier `.conf` ou QR code) quand un accès lui est accordé |
+| Tout utilisateur | Se connecter avec son compte AD, modifier son profil (prénom, nom, email, téléphone, site, adresse), changer son mot de passe (y compris quand l'AD l'impose), voir ses groupes, accéder à ses outils (avec leur **état en ligne / hors ligne**), synchroniser son compte Pterodactyl, **télécharger ses profils VPN** (fichier `.conf` ou QR code) quand un accès lui est accordé, voir **ses machines** attribuées |
 | Admin utilisateurs | Rechercher des comptes, les créer, les modifier, les activer ou désactiver, les déverrouiller, réinitialiser leur mot de passe, gérer leur expiration, les renommer, les déplacer, les supprimer, gérer leurs groupes **et leur groupe principal**. Actions en masse possibles |
+| Admin utilisateurs ou domaine | **Machines** : ordinateurs du domaine par OU (système, dernière connexion), attribution à un compte (« Géré par » dans l'AD), déplacement entre l'OU gérée et `CN=Computers` (les GPO de la destination s'appliquent). Contrôleurs de domaine jamais modifiables |
 | Admin domaine | Créer et supprimer des groupes ; fiche d'un groupe avec **tous** ses membres (y compris ceux qui en font partie par leur groupe principal, comme « Utilisateurs du domaine »), ajout et retrait de membres ; groupes intégrés, système et à privilèges signalés ; créer, renommer, déplacer, décrire, protéger ou supprimer des OU |
 | Admin VPN (et admin utilisateurs) | Gérer les accès WireGuard via WGDashboard : créer, activer ou désactiver, supprimer, modifier (IP, DNS, routes, MTU, keepalive), remettre le trafic à zéro, programmer une coupure (date ou volume), rattacher un peer orphelin, allumer ou éteindre une interface. Actions en masse |
 | Tout administrateur | **Tableau de bord** : comptes verrouillés (déverrouillage direct), mots de passe expirés ou qui expirent, changement imposé, comptes expirés ou qui expirent, comptes inactifs, VPN, état des services. Chacun ne voit que les sections de son rôle |
-| Admin portail | Tout ce qui précède, plus le catalogue d'outils (ajout, édition, ordre, visibilité par groupe, **surveillance de disponibilité**), le **journal d'audit** (filtres, export CSV), **Proxmox VE** (nœuds, VM et conteneurs, synchronisation du royaume AD, comptes Proxmox alignés sur l'AD) et les **paramètres** : autorisation temporaire de la connexion en HTTP pour les tests (1 h à 72 h, expiration automatique, bandeau d'avertissement) |
+| Admin portail | Tout ce qui précède, plus le catalogue d'outils (ajout, édition, ordre, visibilité par groupe, **surveillance de disponibilité**), le **journal d'audit** (filtres, export CSV), **Proxmox VE** (nœuds, VM et conteneurs, synchronisation du royaume AD, comptes Proxmox alignés sur l'AD), **WAPT** (postes, état des paquets, paquets installés, en lecture seule ; chaque admin se connecte avec son compte WAPT, jamais enregistré) et les **paramètres** : autorisation temporaire de la connexion en HTTP pour les tests (1 h à 72 h, expiration automatique, bandeau d'avertissement) |
 
 ## Architecture
 
@@ -38,6 +39,7 @@ Services/           audit, fuseau horaire, profil, catalogue SQLite, client Pter
   Dashboard/        indicateurs du tableau de bord (cache court)
   Monitoring/       tests de disponibilité des outils et des intégrations
   Proxmox/          client Proxmox VE, synchronisation du royaume, alignement des comptes sur l'AD
+  Wapt/             client WAPT 2.7 (certificat client temporaire, sessions en mémoire), réglages
   Vpn/              client WGDashboard, rattachements peer ↔ compte, synchronisation AD → VPN
 Pages/              interface (Razor Pages) — gabarit console : barre latérale, en-tête de page, panneaux
 Web/                helpers d'affichage (tag helper <icon name="…"/>, avatars, DN, chemins d'OU)
@@ -112,6 +114,7 @@ Délégation sur l'OU gérée (le script propose de l'appliquer avec `dsacls`) :
 - **Groupes** : créer, supprimer, écrire `member`.
 - **OU** : créer, supprimer, écrire `name`, `description` et les autorisations (`WRITE_DAC`), pour la protection contre la suppression accidentelle.
 - Sur les groupes **hors** de l'OU gérée dont les membres doivent être gérables : écrire `member`.
+- **Ordinateurs**, sur l'OU gérée et sur les conteneurs déclarés (ex. `CN=Computers`) : créer, supprimer (déplacement), écrire `managedBy` **uniquement**. Jamais « toutes les propriétés » sur les ordinateurs : écrire n'importe lequel de leurs attributs permet d'en prendre le contrôle.
 
 Le droit « Modifier le mot de passe », utilisé pour le changement par l'utilisateur lui-même, est accordé à *Tout le monde* par défaut dans l'AD.
 
@@ -119,9 +122,9 @@ Le droit « Modifier le mot de passe », utilisé pour le changement par l'utili
 
 | Réglage | Droits |
 |---|---|
-| `Access:AdminGroups` | Tout, dont catalogue d'outils, paramètres, journal et Proxmox |
-| `Access:UserAdminGroups` | Comptes (et VPN) |
-| `Access:DomainAdminGroups` | Groupes et OU |
+| `Access:AdminGroups` | Tout, dont catalogue d'outils, paramètres, journal, Proxmox et WAPT |
+| `Access:UserAdminGroups` | Comptes, machines (et VPN) |
+| `Access:DomainAdminGroups` | Groupes, OU et machines |
 | `Access:VpnAdminGroups` | VPN |
 
 DN complets, appartenance imbriquée prise en compte. Le script demande (et peut créer) le groupe d'administration principal.
@@ -182,6 +185,9 @@ En développement, `Security:RequireHttps` vaut `false`. Il faut tout de même u
 - **Test de démarrage (Linux, sans AD)** : l'application démarre, `/health` répond, la page de connexion s'affiche avec son jeton anti-CSRF. Les pages privées redirigent vers la connexion, `appsettings.json` n'est pas servi, un POST sans jeton est rejeté (400), et les en-têtes de sécurité sont présents.
 - **Testé contre un vrai AD** (Windows Server, IIS) : connexion LDAPS, connexion des utilisateurs, pages d'administration, WGDashboard. Avant chaque mise en production, suivre la section 6 de [docs/INSTALLATION-IIS.md](docs/INSTALLATION-IIS.md).
 - **Tableau de bord, journal d'audit, Proxmox, état des services** (nouveaux) : compilés et testés sans AD, contre un faux serveur Proxmox en HTTPS (jeton, épinglage du certificat, comptes, désactivation, synchronisation du royaume et son journal), avec le journal d'audit (filtres, pagination, purge), la migration de la base et les tests de disponibilité. Les pages elles-mêmes n'ont pas encore été affichées avec un vrai compte AD, ni l'API d'un vrai Proxmox appelée.
+
+- **Machines** : compilé, pages protégées vérifiées ; les recherches, l'attribution et le déplacement dans l'AD ne sont pas encore testés contre un vrai AD.
+- **WAPT** : client testé contre un faux serveur WAPT qui reproduit le protocole relevé dans le code de WAPT 2.7 (certificat client signé à la connexion, cookie de session, liste des postes, paquets). Pas encore testé contre un vrai serveur WAPT, ni sous Windows : le passage de la clé temporaire par SChannel reste à vérifier.
 
 ## Licence
 

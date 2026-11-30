@@ -141,6 +141,34 @@ public sealed record AdContainer(string Dn, string Name, string? Description, st
 
 public enum UserStateFilter { All, Enabled, Disabled, Locked }
 
+public enum ComputerStateFilter { All, Assigned, Unassigned, Disabled, Inactive }
+
+/// <summary>Ordinateur de l'annuaire.</summary>
+public sealed record AdComputer(
+    string Dn,
+    string Name,
+    string? DnsHostName,
+    string? OperatingSystem,
+    string? OsVersion,
+    string? Description,
+    string? ManagedBy,
+    bool Disabled,
+    bool IsDomainController,
+    bool IsCritical,
+    DateTimeOffset? LastLogon,
+    DateTimeOffset? Created)
+{
+    public string Container => LdapSyntax.Parent(Dn);
+
+    public string OsLabel =>
+        string.IsNullOrWhiteSpace(OperatingSystem) ? "—"
+        : string.IsNullOrWhiteSpace(OsVersion) ? OperatingSystem!
+        : $"{OperatingSystem} ({OsVersion})";
+}
+
+/// <summary>Compte désigné par un DN (affichage d'un « Géré par »).</summary>
+public sealed record AdUserRef(string Dn, string Sam, string Label);
+
 public enum AuthStatus { Failed, Success, PasswordChangeRequired }
 
 public sealed record AuthResult(AuthStatus Status, AdUser? User)

@@ -1,0 +1,136 @@
+@page
+@model IntranetAD.Pages.Admin.Machines.DetailsModel
+@{
+    var c = Model.Computer;
+    ViewData["Title"] = c?.Name ?? "Machine";
+    ViewData["Section"] = "machines";
+}
+@section PageHead {
+    <div class="page-head">
+        <div class="identity">
+            <span class="row-icon"><icon name="pc" /></span>
+            <div>
+                <div class="crumbs"><a asp-page="Index">Machines</a><icon name="chev" /><span>@c?.Name</span></div>
+                <div class="title-row">
+                    <h1>@c?.Name</h1>
+                    @if (c is { IsDomainController: true }) { <span class="pill accent">Contrôleur de domaine</span> }
+                    @if (c is { Disabled: true }) { <span class="pill err">Désactivée</span> }
+                </div>
+                @Ui.Dn(c?.Dn)
+            </div>
+        </div>
+    </div>
+}
+@if (c is null) { return; }
+
+<div class="layout">
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Informations</h2></div>
+            <div class="panel-body">
+                <dl class="facts">
+                    <dt>Nom DNS</dt><dd class="mono">@(c.DnsHostName ?? "—")</dd>
+                    <dt>Emplacement</dt><dd>@await Html.PartialAsync("_Path", Ui.ContainerPath(c.Container, Model.ManagedBase))</dd>
+                    <dt>Système</dt><dd>@c.OsLabel</dd>
+                    <dt>Dernière connexion</dt><dd>@Model.Clock.Format(c.LastLogon, "jamais") <span class="faint small">(précise à ~14 jours près)</span></dd>
+                    <dt>Créée le</dt><dd>@Model.Clock.Format(c.Created)</dd>
+                    <dt>Description</dt><dd>@(string.IsNullOrWhiteSpace(c.Description) ? "—" : c.Description)</dd>
+                </dl>
+            </div>
+        </section>
+
+        @if (Model.WaptAvailable)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>WAPT</h2></div>
+                <div class="panel-body">
+                    @if (!Model.WaptConnected)
+                    {
+                        <p class="muted"><a asp-page="/Admin/Wapt/Index">Connectez-vous à WAPT</a> pour voir l'état de cette machine.</p>
+                    }
+                    else if (Model.WaptError is not null)
+                    {
+                        <div class="alert err"><icon name="alert" /><span>@Model.WaptError</span></div>
+                    }
+                    else if (Model.WaptHost is { } wh)
+                    {
+                        <dl class="facts">
+                            <dt>Paquets</dt><dd><span class="pill @wh.PillClass">@(string.IsNullOrEmpty(wh.Status) ? "—" : wh.Status)</span></dd>
+                            <dt>Dernier contact</dt><dd>@Model.Clock.Format(wh.LastSeen, "jamais")</dd>
+                            <dt>Utilisateurs</dt><dd class="mono">@(wh.ConnectedUsers.Count > 0 ? string.Join(", ", wh.ConnectedUsers) : wh.LastUser ?? "—")</dd>
+                        </dl>
+                        <a class="btn secondary sm" asp-page="/Admin/Wapt/Host" asp-route-uuid="@wh.Uuid"><icon name="server" small="true" />Détail WAPT</a>
+                    }
+                    else
+                    {
+                        <p class="muted">Cette machine n'est pas enregistrée dans WAPT (pas d'agent). Placez-la dans l'OU où la GPO de déploiement est liée.</p>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+
+    <div class="col">
+        <section class="panel">
+            <div class="panel-head"><h2>Attribuée à</h2></div>
+            <div class="panel-body">
+                @if (c.ManagedBy is null)
+                {
+                    <p class="muted">Personne.</p>
+                }
+                else if (Model.Owner is { } o)
+                {
+                    <div class="row-item">
+                        <span class="avatar @Ui.AvatarClass(o.Sam)">@Ui.Initials(o.Label)</span>
+                        <div class="grow">
+                            <div class="title"><a asp-page="/Admin/Users/Details" asp-route-sam="@o.Sam">@o.Label</a></div>
+                            <div class="faint small mono">@o.Sam</div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <p class="small" title="@c.ManagedBy">@LdapSyntax.FirstValue(c.ManagedBy) <span class="faint">(pas un compte utilisateur, ou introuvable)</span></p>
+                }
+
+                @if (Model.ReadOnlyReason is not null)
+                {
+                    <div class="alert warn"><icon name="lock" /><span>@Model.ReadOnlyReason</span></div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="Assign" asp-route-name="@c.Name" autocomplete="off" class="inline-fields">
+                        <input class="input mono" name="sam" placeholder="identifiant" maxlength="64" required aria-label="Identifiant du compte">
+                        <button class="btn secondary" type="submit"><icon name="user" small="true" />@(c.ManagedBy is null ? "Attribuer" : "Changer")</button>
+                    </form>
+                    <span class="hint">Écrit dans l'attribut « Géré par » de l'ordinateur (visible dans la console AD). Un seul compte par machine.</span>
+                }
+            </div>
+            @if (Model.ReadOnlyReason is null && c.ManagedBy is not null)
+            {
+                <div class="panel-foot">
+                    <form method="post" asp-page-handler="Unassign" asp-route-name="@c.Name" data-confirm="Retirer l'attribution de @c.Name ?">
+                        <button class="btn ghost sm" type="submit">Retirer l'attribution</button>
+                    </form>
+                </div>
+            }
+        </section>
+
+        @if (Model.ReadOnlyReason is null)
+        {
+            <section class="panel">
+                <div class="panel-head"><h2>Déplacer</h2></div>
+                <form method="post" asp-page-handler="Move" asp-route-name="@c.Name" data-confirm="Déplacer @c.Name ? Les stratégies de groupe de la destination s'appliqueront à son prochain démarrage.">
+                    <div class="panel-body">
+                        <div class="field">
+                            <label for="targetOu">Vers</label>
+                            @await Html.PartialAsync("_ContainerSelect", new ContainerSelectModel("targetOu", Model.Destinations, Id: "targetOu"))
+                            <span class="hint">Les GPO liées à la destination (ex. déploiement de l'agent WAPT) s'appliqueront au prochain démarrage de la machine.</span>
+                        </div>
+                    </div>
+                    <div class="panel-foot"><button class="btn block" type="submit"><icon name="move" small="true" />Déplacer</button></div>
+                </form>
+            </section>
+        }
+    </div>
+</div>

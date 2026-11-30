@@ -31,6 +31,15 @@ public sealed class LdapOptions
     /// <summary>Où chercher les groupes pour les adhésions (défaut : RootDn).</summary>
     public string? GroupBaseDn { get; set; }
 
+    /// <summary>Où chercher les ordinateurs affichés dans le portail (défaut : RootDn).</summary>
+    public string? ComputerSearchBaseDn { get; set; }
+
+    /// <summary>
+    /// Conteneurs, en plus de ManagedBaseDn, dont les ordinateurs sont gérables (attribution, déplacement vers
+    /// l'OU gérée). Typiquement le conteneur par défaut des ordinateurs : CN=Computers,DC=exemple,DC=local.
+    /// </summary>
+    public List<string> ComputerContainers { get; set; } = new();
+
     /// <summary>Suffixe UPN proposé à la création (ex. exemple.local).</summary>
     public string? DefaultUpnSuffix { get; set; }
 
@@ -45,6 +54,7 @@ public sealed class LdapOptions
 
     public string EffectiveUserSearchBase => string.IsNullOrWhiteSpace(UserSearchBaseDn) ? RootDn : UserSearchBaseDn!;
     public string EffectiveGroupBase => string.IsNullOrWhiteSpace(GroupBaseDn) ? RootDn : GroupBaseDn!;
+    public string EffectiveComputerBase => string.IsNullOrWhiteSpace(ComputerSearchBaseDn) ? RootDn : ComputerSearchBaseDn!;
 }
 
 /// <summary>Rôles du portail, déterminés par appartenance (récursive) à des groupes AD.</summary>

@@ -18,7 +18,8 @@ public sealed class DetailsModel(
     AuditLog audit,
     PortalClock clock,
     VpnService vpn,
-    ProxmoxService proxmox) : AppPageModel
+    ProxmoxService proxmox,
+    MyMachines myMachines) : AppPageModel
 {
     [BindProperty(SupportsGet = true)] public string Sam { get; set; } = "";
     [BindProperty(SupportsGet = true, Name = "gq")] public string? GroupQuery { get; set; }
@@ -31,6 +32,9 @@ public sealed class DetailsModel(
     /// <summary>Groupes du compte (directs + principal), avec leur type.</summary>
     public IReadOnlyList<AdGroup> UserGroups { get; private set; } = [];
     public PortalClock Clock => clock;
+    /// <summary>Ordinateurs attribués à ce compte (« Géré par »).</summary>
+    public IReadOnlyList<AdComputer> Machines { get; private set; } = [];
+
     public bool IsSelf => Target is not null && LdapSyntax.SameDn(Target.Dn, ActorDn);
 
     // VPN
@@ -50,6 +54,8 @@ public sealed class DetailsModel(
                 FlashErr("Utilisateur introuvable.");
                 return RedirectToPage("Index");
             }
+
+            Machines = myMachines.For(Target.Dn, fresh: true);
 
             try { guard.EnsureManageable(Target, User); }
             catch (DirectoryOperationFailedException ex) { GuardError = ex.Message; }

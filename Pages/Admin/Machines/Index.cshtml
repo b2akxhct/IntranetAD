@@ -1,0 +1,111 @@
+@page
+@model IntranetAD.Pages.Admin.Machines.IndexModel
+@{
+    ViewData["Title"] = "Machines";
+    ViewData["Section"] = "machines";
+    var r = Model.Result;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>Machines</h1>
+            <p class="lede">Ordinateurs du domaine, avec leur OU et le compte à qui ils sont attribués (« Géré par » dans l'AD).</p>
+        </div>
+    </div>
+}
+
+<section class="panel">
+    <form method="get" class="panel-body">
+        <div class="toolbar">
+            <div class="search">
+                <icon name="search" small="true" />
+                <input class="input" name="q" value="@Model.Q" placeholder="Nom, DNS, système, description…" maxlength="128" aria-label="Rechercher">
+            </div>
+            <select class="input" name="ou" aria-label="Emplacement">
+                <option value="">Tous les emplacements</option>
+                @foreach (var c in Model.Containers)
+                {
+                    <option value="@c" selected="@(LdapSyntax.SameDn(c, Model.Ou))" title="@c">@string.Join(" › ", Ui.ContainerPath(c, Model.ManagedBase))</option>
+                }
+            </select>
+            <select class="input" name="state" aria-label="État">
+                <option value="All" selected="@(Model.State == ComputerStateFilter.All)">Toutes</option>
+                <option value="Assigned" selected="@(Model.State == ComputerStateFilter.Assigned)">Attribuées</option>
+                <option value="Unassigned" selected="@(Model.State == ComputerStateFilter.Unassigned)">Non attribuées</option>
+                <option value="Inactive" selected="@(Model.State == ComputerStateFilter.Inactive)">Inactives (@Model.InactiveDays j)</option>
+                <option value="Disabled" selected="@(Model.State == ComputerStateFilter.Disabled)">Désactivées</option>
+            </select>
+            <button class="btn secondary" type="submit">Filtrer</button>
+        </div>
+    </form>
+</section>
+
+@if (r is not null)
+{
+    <section class="panel">
+        <div class="panel-head"><h2>@r.Total machine(s)</h2></div>
+        @if (r.Total == 0)
+        {
+            <div class="empty">Aucune machine ne correspond à ces filtres.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Machine</th><th class="hide-sm">Emplacement</th><th class="hide-sm">Système</th><th class="hide-sm">Dernière connexion</th><th>Attribuée à</th></tr></thead>
+                    <tbody>
+                    @foreach (var c in r.Items)
+                    {
+                        var readOnly = Model.Guard.ComputerReadOnlyReason(c);
+                        <tr>
+                            <td>
+                                <div class="title-row">
+                                    <a asp-page="Details" asp-route-name="@c.Name"><strong>@c.Name</strong></a>
+                                    @if (c.IsDomainController) { <span class="pill accent plain">Contrôleur de domaine</span> }
+                                    @if (c.Disabled) { <span class="pill err plain">Désactivée</span> }
+                                    @if (readOnly is not null && !c.IsDomainController) { <span class="pill plain" title="@readOnly">lecture seule</span> }
+                                </div>
+                                <div class="faint small mono">@(c.DnsHostName ?? "—")</div>
+                            </td>
+                            <td class="hide-sm" title="@c.Container">@await Html.PartialAsync("_Path", Ui.ContainerPath(c.Container, Model.ManagedBase))</td>
+                            <td class="small hide-sm">@c.OsLabel</td>
+                            <td class="small muted hide-sm nowrap" title="@Clock(c.LastLogon)">@Ui.Days(c.LastLogon)</td>
+                            <td>
+                                @if (c.ManagedBy is null)
+                                {
+                                    <span class="faint small">—</span>
+                                }
+                                else if (Model.Owners.TryGetValue(c.ManagedBy, out var owner))
+                                {
+                                    <a asp-page="/Admin/Users/Details" asp-route-sam="@owner.Sam">@owner.Label</a>
+                                }
+                                else
+                                {
+                                    <span class="small" title="@c.ManagedBy">@LdapSyntax.FirstValue(c.ManagedBy)</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="list-foot">
+                <span>Page @r.Page sur @r.TotalPages@(r.Truncated ? " · liste limitée (Ldap:MaxResults)" : "")</span>
+                <div class="pager">
+                    @if (r.HasPrevious)
+                    {
+                        <a class="btn secondary sm" asp-page="Index" asp-route-q="@Model.Q" asp-route-ou="@Model.Ou" asp-route-state="@Model.State" asp-route-p="@(r.Page - 1)"><icon name="back" small="true" />Précédent</a>
+                    }
+                    @if (r.HasNext)
+                    {
+                        <a class="btn secondary sm" asp-page="Index" asp-route-q="@Model.Q" asp-route-ou="@Model.Ou" asp-route-state="@Model.State" asp-route-p="@(r.Page + 1)">Suivant<icon name="chev" small="true" /></a>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+}
+@functions {
+    private static string Clock(DateTimeOffset? d) => d is null ? "jamais" : d.Value.ToString("u");
+}

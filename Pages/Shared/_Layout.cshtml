@@ -7,6 +7,8 @@
 @inject IntranetAD.Services.Vpn.VpnAssignmentRepository VpnAssignments
 @inject IntranetAD.Security.HttpAccessPolicy HttpAccess
 @inject IntranetAD.Services.PortalClock Clock
+@inject IntranetAD.Services.MyMachines MyMachines
+@inject IntranetAD.Services.Wapt.WaptSettings WaptConfig
 @{
     var authed = User.Identity?.IsAuthenticated == true;
     var isAdmin = User.IsInRole(Roles.Admin);
@@ -16,6 +18,8 @@
     var canVpn = vpnOn && User.IsInRole(Roles.VpnAdmin);
     var anyAdmin = isAdmin || canUsers || canDomain || User.IsInRole(Roles.VpnAdmin);
     var pveOn = PveConfig.Value.Enabled;
+    var canMachines = canUsers || canDomain;
+    var hasMachines = authed && MyMachines.For(User.FindFirst(AppClaims.Dn)?.Value).Count > 0;
     var hasVpn = vpnOn && authed && VpnAssignments.CountForUser(User.Identity!.Name ?? "") > 0;
     var section = ViewData["Section"] as string;
     var title = Portal.Value.Title;
@@ -68,6 +72,10 @@ else
                 {
                     <a class="@Nav("myvpn")" asp-page="/Vpn"><icon name="vpn" />Mon VPN</a>
                 }
+                @if (hasMachines)
+                {
+                    <a class="@Nav("mymachines")" asp-page="/Machines"><icon name="pc" />Mes machines</a>
+                }
                 @if (anyAdmin)
                 {
                     <div class="sb-section">Administration</div>
@@ -76,6 +84,10 @@ else
                 @if (canUsers)
                 {
                     <a class="@Nav("users")" asp-page="/Admin/Users/Index"><icon name="users" />Comptes</a>
+                }
+                @if (canMachines)
+                {
+                    <a class="@Nav("machines")" asp-page="/Admin/Machines/Index"><icon name="pc" />Machines</a>
                 }
                 @if (canDomain)
                 {
@@ -91,6 +103,10 @@ else
                     @if (pveOn)
                     {
                         <a class="@Nav("proxmox")" asp-page="/Admin/Proxmox"><icon name="server" />Proxmox</a>
+                    }
+                    @if (WaptConfig.Configured)
+                    {
+                        <a class="@Nav("wapt")" asp-page="/Admin/Wapt/Index"><icon name="server" />WAPT</a>
                     }
                     <a class="@Nav("catalog")" asp-page="/Admin/Tools"><icon name="catalog" />Catalogue d'outils</a>
                     <a class="@Nav("audit")" asp-page="/Admin/Audit"><icon name="list" />Journal</a>

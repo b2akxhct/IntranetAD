@@ -17,6 +17,8 @@ public static class Policies
     public const string VpnAdmin = "VpnAdmin";
     /// <summary>N'importe quel rôle d'administration (tableau de bord).</summary>
     public const string AnyAdmin = "AnyAdmin";
+    /// <summary>Ordinateurs : admins du portail, des comptes et du domaine.</summary>
+    public const string MachineAdmin = "MachineAdmin";
 }
 
 public static class AppClaims

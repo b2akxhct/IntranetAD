@@ -28,6 +28,9 @@ public static partial class InputRules
     public static bool IsValidEmail(string? v) =>
         !string.IsNullOrWhiteSpace(v) && v.Length <= 256 && MailAddress.TryCreate(v, out var m) && m.Address == v;
 
+    /// <summary>Nom d'ordinateur (NetBIOS 15 caractères, ou nom plus long hérité) : lettres, chiffres, - . _</summary>
+    public static bool IsValidComputerName(string? v) => !string.IsNullOrEmpty(v) && ComputerName().IsMatch(v);
+
     public static bool IsHttpUrl(string? v) =>
         Uri.TryCreate(v, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
 
@@ -72,4 +75,7 @@ public static partial class InputRules
 
     [GeneratedRegex(@"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$|^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+$")]
     private static partial Regex Upn();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")]
+    private static partial System.Text.RegularExpressions.Regex ComputerName();
 }

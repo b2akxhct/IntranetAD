@@ -1,0 +1,129 @@
+@page
+@model IntranetAD.Pages.Admin.Wapt.IndexModel
+@{
+    ViewData["Title"] = "WAPT";
+    ViewData["Section"] = "wapt";
+    var s = Model.Session;
+}
+@section PageHead {
+    <div class="page-head">
+        <div>
+            <div class="crumbs">Administration</div>
+            <h1>WAPT</h1>
+            <p class="lede">Postes gérés par WAPT, en lecture seule. Les déploiements se font dans la console WAPT.</p>
+        </div>
+        @if (s is not null)
+        {
+            <div class="actions">
+                <a class="btn secondary" asp-page="Index" asp-route-refresh="true"><icon name="sync" small="true" />Actualiser</a>
+                <form method="post" asp-page-handler="Logout">
+                    <button class="btn ghost" type="submit"><icon name="logout" small="true" />Se déconnecter de WAPT</button>
+                </form>
+            </div>
+        }
+    </div>
+}
+
+@if (!Model.Configured)
+{
+    <div class="alert warn"><icon name="alert" /><span>WAPT n'est pas configuré : renseignez son adresse dans <a asp-page="/Admin/Settings">Paramètres</a>.</span></div>
+    return;
+}
+
+@if (s is null)
+{
+    <div class="layout">
+        <div class="col">
+            @if (Model.Error is not null)
+            {
+                <div class="alert err"><icon name="alert" /><span>@Model.Error</span></div>
+            }
+            <section class="panel">
+                <div class="panel-head"><h2>Connexion à WAPT</h2></div>
+                <form method="post" asp-page-handler="Login" autocomplete="off">
+                    <div class="panel-body">
+                        <div class="field">
+                            <label for="waptUser">Compte WAPT</label>
+                            <input class="input mono" id="waptUser" name="waptUser" maxlength="64" required autocomplete="username">
+                        </div>
+                        <div class="field">
+                            <label for="waptPassword">Mot de passe</label>
+                            <input class="input" id="waptPassword" name="waptPassword" type="password" maxlength="256" required autocomplete="current-password">
+                        </div>
+                        <label class="check"><input type="checkbox" name="longMode" value="true"> Rester connecté à WAPT pendant 4 h</label>
+                        <span class="hint">Sinon 30 minutes, prolongées à chaque consultation.</span>
+                    </div>
+                    <div class="panel-foot"><button class="btn" type="submit"><icon name="key" small="true" />Se connecter</button></div>
+                </form>
+            </section>
+        </div>
+        <div class="col">
+            <section class="panel">
+                <div class="panel-head"><h2>Sécurité</h2></div>
+                <div class="panel-body small muted">
+                    <p>Le mot de passe sert uniquement à ouvrir la session : il n'est <strong>jamais enregistré</strong>.</p>
+                    <p>Le portail génère un certificat client temporaire, gardé en mémoire, et l'efface à la déconnexion, à l'expiration ou au redémarrage du site.</p>
+                    <p>Préférez un compte WAPT limité à la consultation (droit « view ») plutôt que le compte admin.</p>
+                </div>
+            </section>
+        </div>
+    </div>
+    return;
+}
+
+<div class="alert ok"><icon name="check" /><span>Connecté à WAPT en tant que <strong class="mono">@s.WaptUser</strong>, jusqu'à @Model.Clock.Format(s.ExpiresAt)@(s.LongMode ? " (mode 4 h)" : "").</span></div>
+
+<section class="panel">
+    <form method="get" class="panel-body">
+        <div class="toolbar">
+            <div class="search">
+                <icon name="search" small="true" />
+                <input class="input" name="q" value="@Model.Q" placeholder="Poste, utilisateur, OU…" maxlength="128" aria-label="Rechercher">
+            </div>
+            <select class="input" name="state" aria-label="État des paquets">
+                <option value="" selected="@string.IsNullOrEmpty(Model.State)">Tous les postes</option>
+                <option value="errors" selected="@(Model.State == "errors")">Paquets en erreur</option>
+                <option value="upgrade" selected="@(Model.State == "upgrade")">Mises à jour en attente</option>
+            </select>
+            <button class="btn secondary" type="submit">Filtrer</button>
+        </div>
+    </form>
+</section>
+
+@if (Model.Error is not null)
+{
+    <div class="alert err"><icon name="alert" /><span>@Model.Error</span></div>
+}
+else
+{
+    <section class="panel">
+        <div class="panel-head"><h2>@Model.Hosts.Count poste(s)</h2>@if (Model.Hosts.Count != Model.TotalHosts) { <span class="muted">sur @Model.TotalHosts</span> }</div>
+        @if (Model.Hosts.Count == 0)
+        {
+            <div class="empty">Aucun poste ne correspond.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Poste</th><th class="hide-sm">OU</th><th class="hide-sm">Utilisateur</th><th class="hide-sm">Dernier contact</th><th>Paquets</th></tr></thead>
+                    <tbody>
+                    @foreach (var h in Model.Hosts)
+                    {
+                        <tr>
+                            <td>
+                                <a asp-page="Host" asp-route-uuid="@h.Uuid"><strong>@h.Name</strong></a>
+                                <div class="faint small">@(h.Os ?? "—")</div>
+                            </td>
+                            <td class="small hide-sm" title="@h.AdOu">@(h.AdOu ?? "—")</td>
+                            <td class="small mono hide-sm">@(h.ConnectedUsers.Count > 0 ? string.Join(", ", h.ConnectedUsers) : h.LastUser ?? "—")</td>
+                            <td class="small muted hide-sm nowrap" title="@Model.Clock.Format(h.LastSeen)">@Ui.Days(h.LastSeen)</td>
+                            <td><span class="pill @h.PillClass">@(string.IsNullOrEmpty(h.Status) ? "—" : h.Status)</span></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
